@@ -1,0 +1,152 @@
+import CoreMotion
+import HealthKit
+import Observation
+import WatchConnectivity
+
+/// Runs a Mind and Body session on the Watch for live heart rate, measures wrist stillness,
+/// and sends both to the iPhone every few seconds.
+@MainActor
+@Observable
+final class WristSensor: NSObject {
+    private(set) var isRunning = false
+    private(set) var heartRate: Double?
+    private(set) var stillness: Double?
+    private(set) var errorMessage: String?
+
+    @ObservationIgnored private let store = HKHealthStore()
+    @ObservationIgnored private var session: HKWorkoutSession?
+    @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
+    @ObservationIgnored private let motion = CMMotionManager()
+    @ObservationIgnored private var meter = StillnessMeter()
+    @ObservationIgnored private var sendTimer: Timer?
+
+    override init() {
+        super.init()
+        if WCSession.isSupported() {
+            WCSession.default.delegate = self
+            WCSession.default.activate()
+        }
+    }
+
+    func start() {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            errorMessage = "Health data isn't available on this Watch."
+            return
+        }
+        let heartRateType = HKQuantityType(.heartRate)
+        let share: Set<HKSampleType> = [HKObjectType.workoutType()]
+        let read: Set<HKObjectType> = [heartRateType, HKObjectType.workoutType()]
+        store.requestAuthorization(toShare: share, read: read) { [weak self] granted, error in
+            Task { @MainActor in
+                guard let self else { return }
+                if granted {
+                    self.beginSession()
+                } else {
+                    self.errorMessage = error?.localizedDescription ?? "Heart rate permission wasn't given."
+                }
+            }
+        }
+    }
+
+    func stop() {
+        session?.end()
+        motion.stopDeviceMotionUpdates()
+        sendTimer?.invalidate()
+        sendTimer = nil
+        isRunning = false
+        send()
+    }
+
+    private func beginSession() {
+        let config = HKWorkoutConfiguration()
+        config.activityType = .mindAndBody
+        config.locationType = .indoor
+        do {
+            let session = try HKWorkoutSession(healthStore: store, configuration: config)
+            let builder = session.associatedWorkoutBuilder()
+            builder.dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: config)
+            session.delegate = self
+            builder.delegate = self
+            self.session = session
+            self.builder = builder
+            let start = Date()
+            session.startActivity(with: start)
+            builder.beginCollection(withStart: start) { _, _ in }
+            isRunning = true
+            errorMessage = nil
+            startMotion()
+            sendTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.send() }
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func startMotion() {
+        guard motion.isDeviceMotionAvailable else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 20.0
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let data else { return }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let a = data.userAcceleration
+                self.meter.add(acceleration: (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot(), at: data.timestamp)
+                self.stillness = self.meter.score
+            }
+        }
+    }
+
+    private func send() {
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
+        var message: [String: Any] = [WatchKeys.state: isRunning ? "running" : "stopped"]
+        if let heartRate { message[WatchKeys.heartRate] = heartRate }
+        if let stillness { message[WatchKeys.stillness] = stillness }
+        WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: nil)
+    }
+
+    fileprivate func update(heartRate bpm: Double) {
+        heartRate = bpm
+    }
+
+    fileprivate func finishWorkout(at date: Date) {
+        guard let builder else { return }
+        builder.endCollection(withEnd: date) { _, _ in
+            builder.finishWorkout { _, _ in }
+        }
+        self.session = nil
+        self.builder = nil
+    }
+}
+
+extension WristSensor: HKWorkoutSessionDelegate {
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState, from fromState: HKWorkoutSessionState, date: Date) {
+        if toState == .ended {
+            Task { @MainActor in self.finishWorkout(at: date) }
+        }
+    }
+
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
+        let message = error.localizedDescription
+        Task { @MainActor in
+            self.errorMessage = message
+            self.isRunning = false
+        }
+    }
+}
+
+extension WristSensor: HKLiveWorkoutBuilderDelegate {
+    nonisolated func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
+
+    nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
+        let type = HKQuantityType(.heartRate)
+        guard collectedTypes.contains(type),
+              let quantity = workoutBuilder.statistics(for: type)?.mostRecentQuantity() else { return }
+        let bpm = quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
+        Task { @MainActor in self.update(heartRate: bpm) }
+    }
+}
+
+extension WristSensor: WCSessionDelegate {
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+}

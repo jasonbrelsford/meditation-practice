@@ -1,0 +1,307 @@
+import SwiftUI
+import SwiftData
+
+struct SessionView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Environment(WatchLink.self) private var watch
+    @AppStorage(Prefs.naming) private var naming: PointNaming = .traditional
+
+    @State private var player: SessionPlayer
+    @State private var body_: BodySensor
+    @State private var head = HeadSensor()
+    @State private var coach: Coach
+    @State private var lastCoachLine: String?
+    @State private var startHeartRate: Double?
+    @State private var showSummary = false
+    @State private var saved = false
+
+    private let options: SessionOptions
+    private let coachClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    init(practice: Practice, options: SessionOptions) {
+        self.options = options
+        _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn))
+        _body_ = State(initialValue: BodySensor(placement: options.placement))
+        var coach = Coach()
+        coach.enabled = options.coachOn
+        _coach = State(initialValue: coach)
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            header
+            OrbitDiagramView(
+                focus: player.step.focus,
+                previous: player.previousFocus,
+                progress: player.stepProgress,
+                naming: naming
+            )
+            .frame(maxHeight: 360)
+            .padding(.horizontal, 40)
+
+            VStack(spacing: 8) {
+                Text(player.step.title)
+                    .font(.title2.weight(.semibold))
+                Text(player.step.detail)
+                    .font(.body)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let breath = player.breath {
+                    BreathBar(inhaling: breath.inhaling, fraction: breath.fraction)
+                        .frame(height: 22)
+                        .padding(.horizontal, 40)
+                }
+            }
+            .padding(.horizontal)
+            .animation(.easeInOut(duration: 0.4), value: player.stepIndex)
+
+            Spacer(minLength: 0)
+            SensorStrip(body_: body_, head: head, watch: watch, coachLine: lastCoachLine)
+            controls
+        }
+        .padding(.vertical)
+        .onAppear {
+            player.start()
+            body_.start()
+            head.start()
+        }
+        .onDisappear {
+            player.stop()
+            body_.stop()
+            head.stop()
+        }
+        .onReceive(coachClock) { _ in
+            checkCoach()
+        }
+        .onChange(of: player.isFinished) { _, finished in
+            if finished { showSummary = true }
+        }
+        .sheet(isPresented: $showSummary) {
+            SummaryView(
+                practiceTitle: player.practice.title,
+                seconds: player.totalElapsed,
+                stillShare: body_.stillShare,
+                breathsPerMinute: body_.averageBreathsPerMinute,
+                startHeartRate: startHeartRate,
+                endHeartRate: watch.isLive ? watch.heartRate : nil,
+                onSave: { note in save(note: note) },
+                onClose: { dismiss() }
+            )
+            .interactiveDismissDisabled()
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Button {
+                endEarly()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.headline)
+                    .padding(10)
+            }
+            .accessibilityLabel("End session")
+            Spacer()
+            Text(timeString(player.remaining))
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Spacer()
+            Color.clear.frame(width: 40, height: 40)
+        }
+        .overlay(alignment: .bottom) {
+            ProgressView(value: player.totalProgress)
+                .padding(.horizontal)
+                .offset(y: 10)
+        }
+        .padding(.horizontal)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 48) {
+            Button { player.back() } label: {
+                Image(systemName: "backward.end.fill").font(.title2)
+            }
+            .accessibilityLabel("Back")
+            Button { player.togglePause() } label: {
+                Image(systemName: player.isPaused ? "play.circle.fill" : "pause.circle.fill")
+                    .font(.system(size: 56))
+            }
+            .accessibilityLabel(player.isPaused ? "Resume" : "Pause")
+            Button { player.skip() } label: {
+                Image(systemName: "forward.end.fill").font(.title2)
+            }
+            .accessibilityLabel("Next")
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func checkCoach() {
+        guard player.hasStarted, !player.isPaused, !player.isFinished else { return }
+        if startHeartRate == nil, watch.isLive, player.totalElapsed > 20 {
+            startHeartRate = watch.heartRate
+        }
+        let reading = Coach.Reading(
+            sessionElapsed: player.totalElapsed,
+            phase: player.step.phase,
+            stillness: watch.isLive ? min(body_.stillness ?? 1, watch.wristStillness ?? 1) : body_.stillness,
+            headDriftDegrees: head.driftDegrees,
+            breathsPerMinute: body_.breathsPerMinute,
+            heartRate: watch.isLive ? watch.heartRate : nil
+        )
+        if let line = coach.evaluate(reading) {
+            lastCoachLine = line
+            player.say(line)
+        }
+    }
+
+    private func endEarly() {
+        player.stop()
+        if player.totalElapsed > 60 {
+            showSummary = true
+        } else {
+            dismiss()
+        }
+    }
+
+    private func save(note: String) {
+        guard !saved else { return }
+        saved = true
+        modelContext.insert(SessionRecord(
+            practiceTitle: player.practice.title,
+            seconds: player.totalElapsed,
+            stillShare: body_.stillShare,
+            breathsPerMinute: body_.averageBreathsPerMinute,
+            startHeartRate: startHeartRate,
+            endHeartRate: watch.isLive ? watch.heartRate : nil,
+            note: note
+        ))
+    }
+
+    private func timeString(_ seconds: Double) -> String {
+        let s = Int(seconds.rounded())
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// Fills while breathing in, empties while breathing out.
+struct BreathBar: View {
+    var inhaling: Bool
+    var fraction: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let level = inhaling ? fraction : 1 - fraction
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.15))
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.7))
+                    .frame(width: max(12, geo.size.width * level))
+                Text(inhaling ? "In" : "Out")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .animation(.linear(duration: SessionPlayer.tick), value: fraction)
+        .accessibilityLabel(inhaling ? "Breathe in" : "Breathe out")
+    }
+}
+
+/// What the sensors are noticing, kept small so it doesn't pull attention.
+struct SensorStrip: View {
+    let body_: BodySensor
+    let head: HeadSensor
+    let watch: WatchLink
+    let coachLine: String?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 18) {
+                if let still = body_.stillness {
+                    metric("Still", "\(Int(still * 100))%", "figure.mind.and.body")
+                }
+                if let bpm = body_.breathsPerMinute {
+                    metric("Breath", String(format: "%.0f/min", bpm), "lungs")
+                }
+                if watch.isLive, let hr = watch.heartRate {
+                    metric("Heart", "\(Int(hr))", "heart")
+                }
+                if let drift = head.driftDegrees {
+                    metric("Head", "\(Int(drift))°", "airpods")
+                }
+            }
+            if let coachLine {
+                Text(coachLine)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
+        }
+        .frame(minHeight: 30)
+    }
+
+    private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
+        Label {
+            Text(value).monospacedDigit()
+        } icon: {
+            Image(systemName: symbol)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("\(title) \(value)")
+    }
+}
+
+struct SummaryView: View {
+    let practiceTitle: String
+    let seconds: Double
+    let stillShare: Double?
+    let breathsPerMinute: Double?
+    let startHeartRate: Double?
+    let endHeartRate: Double?
+    let onSave: (String) -> Void
+    let onClose: () -> Void
+
+    @State private var note = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Practice", value: practiceTitle)
+                    LabeledContent("Time", value: "\(max(1, Int(seconds / 60))) min")
+                    if let stillShare {
+                        LabeledContent("Still", value: "\(Int(stillShare * 100))% of the time")
+                    }
+                    if let breathsPerMinute {
+                        LabeledContent("Breathing", value: String(format: "%.1f breaths a minute", breathsPerMinute))
+                    }
+                    if let startHeartRate, let endHeartRate {
+                        LabeledContent("Heart rate", value: "\(Int(startHeartRate)) → \(Int(endHeartRate))")
+                    }
+                } footer: {
+                    Text("These describe the body, not the meditation. A restless day still counts.")
+                }
+                Section("How was it?") {
+                    TextField("Anything you noticed", text: $note, axis: .vertical)
+                        .lineLimit(3...6)
+                }
+            }
+            .navigationTitle("Well done")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(note)
+                        onClose()
+                    }
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Don't save") { onClose() }
+                }
+            }
+        }
+    }
+}
