@@ -34,7 +34,7 @@ struct SessionView: View {
     var body: some View {
         VStack(spacing: 16) {
             header
-            if player.practice.kind == .openSit {
+            if player.practice.isSit {
                 SitClock(player: player, sound: options.sound)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
@@ -141,7 +141,7 @@ struct SessionView: View {
             }
             .buttonStyle(.borderedProminent)
             .padding(.bottom, 8)
-        } else if player.practice.kind == .openSit {
+        } else if player.practice.isSit {
             Button { player.togglePause() } label: {
                 Image(systemName: player.isPaused ? "play.circle.fill" : "pause.circle.fill")
                     .font(.system(size: 56))
@@ -217,7 +217,9 @@ struct SessionView: View {
             rating: rating,
             guidance: options.guidance?.rawValue ?? "",
             sound: options.sound.rawValue,
-            lyingDown: options.lyingDown
+            lyingDown: options.lyingDown,
+            pathStage: player.practice.pathStage,
+            setSeconds: player.practice.totalSeconds
         ))
     }
 

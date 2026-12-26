@@ -10,7 +10,7 @@ test("all clips fit in a sensible number of days at the cap", () => {
   const chars = Object.values(lines).reduce((n, t) => n + t.length, 0);
   const neurons = chars * 2.72728 * voices.length;
   const days = Math.ceil(neurons / 5000);
-  assert.ok(days <= 12, `${days} days`);
+  assert.ok(days <= 15, `${days} days`);
   console.log(`${chars} characters per voice, ${Math.round(neurons)} neurons for ${voices.length} voices, about ${days} days at 5,000 a day`);
 });
 

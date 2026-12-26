@@ -290,4 +290,61 @@ final class PracticeTests: XCTestCase {
         var tracker = soundTrack(rate: 6, inhale: 0.5, exhale: 1, seconds: 30)
         XCTAssertNil(tracker.soundsPerMinute())
     }
+
+    func testEveryPathStageWorksInEveryGuidance() {
+        for stage in PathStage.allCases {
+            for guidance in Guidance.allCases {
+                for lying in [false, true] {
+                    let sit = PracticeLibrary.pathStage(stage, guidance: guidance, lyingDown: lying)
+                    XCTAssertTrue(sit.openEnded)
+                    XCTAssertEqual(sit.pathStage, stage.rawValue)
+                    XCTAssertEqual(sit.totalSeconds, Double(stage.defaultMinutes * 60), accuracy: 0.01, "\(stage) \(guidance)")
+                    for clip in sit.steps.flatMap(\.clips) + sit.endClips {
+                        XCTAssertNotNil(VoiceLines.text[clip], "No script line for \(clip)")
+                    }
+                    // Every step shows its words on screen, so a silent sit can still be followed.
+                    XCTAssertTrue(sit.steps.allSatisfy { !$0.detail.isEmpty })
+                    if guidance == .silent {
+                        XCTAssertTrue(sit.steps.allSatisfy { $0.clips.isEmpty })
+                    }
+                }
+            }
+        }
+    }
+
+    func testPathStagesBuildOnEachOther() {
+        let clips = { (stage: PathStage) in Set(PracticeLibrary.pathStage(stage).steps.flatMap(\.clips)) }
+        XCTAssertTrue(clips(.setDown).contains("path_box_2"))
+        XCTAssertFalse(clips(.setDown).contains("path_hum_1"))
+        XCTAssertTrue(clips(.hum).contains("path_hum_1"))
+        XCTAssertTrue(clips(.soften).isSuperset(of: ["path_box_1", "path_hum_1", "path_relax_4"]))
+        XCTAssertTrue(clips(.wide).contains("path_awake_1"))
+        XCTAssertTrue(clips(.ahead).contains("path_ahead_2"))
+        XCTAssertFalse(clips(.ahead).contains("path_past_2"))
+        // Light guidance speaks the stage's own exercise but not the whole preparation.
+        let light = PracticeLibrary.pathStage(.wide, guidance: .light).steps.flatMap(\.clips)
+        XCTAssertTrue(light.contains("path_wide_2"))
+        XCTAssertFalse(light.contains("path_relax_1"))
+    }
+
+    func testPathStageNeverShorterThanItsExercise() {
+        let sit = PracticeLibrary.pathStage(.ahead, minutes: 5)
+        XCTAssertGreaterThan(sit.totalSeconds, 5 * 60)
+        XCTAssertEqual(sit.steps.last?.phase, .rest)
+    }
+
+    func testPathOpensAfterPractice() {
+        typealias Sit = PathProgress.Sit
+        var progress = PathProgress(sits: [])
+        XCTAssertTrue(progress.isOpen(.setDown))
+        XCTAssertFalse(progress.isOpen(.hum))
+        progress = PathProgress(sits: [Sit(stage: 1, completed: 1, rating: 4), Sit(stage: 1, completed: 1, rating: 2),
+                                       Sit(stage: 1, completed: 0.5, rating: 5)])
+        XCTAssertFalse(progress.isOpen(.hum), "A half-finished sit doesn't count")
+        progress = PathProgress(sits: progress.sits + [Sit(stage: 1, completed: 0.9, rating: 3)])
+        XCTAssertTrue(progress.isOpen(.hum))
+        XCTAssertFalse(progress.isOpen(.soften))
+        XCTAssertEqual(progress.current, .hum)
+        XCTAssertTrue(PathProgress(sits: [], allOpen: true).isOpen(.ahead))
+    }
 }
