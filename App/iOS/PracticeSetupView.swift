@@ -147,6 +147,7 @@ struct PracticeSetupView: View {
                     coachOn: coachOn,
                     placement: lying ? .belly : placement,
                     lyingDown: lying,
+                    guidance: kind == .openSit ? guidance : nil,
                     guideVoice: guideVoice,
                     sound: sound,
                     soundLevel: soundLevel
@@ -162,6 +163,7 @@ struct SessionOptions {
     var coachOn: Bool
     var placement: BodySensor.Placement
     var lyingDown = false
+    var guidance: Guidance?
     var guideVoice: String = ""
     var sound: SoundChoice = .none
     var soundLevel: Double = 0.35

@@ -212,4 +212,44 @@ final class PracticeTests: XCTestCase {
             XCTAssertFalse(clips.contains { $0.hasPrefix("coach_head") })
         }
     }
+
+    private func sit(_ hour: Int, rating: Int, lying: Bool = false, sound: String = "none") -> SitFeatures {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: hour))!
+        return SitFeatures(date: date, practice: "Open Sit", minutes: 30, rating: rating, sound: sound, lyingDown: lying)
+    }
+
+    func testPatternsWaitForFiveRatedSits() {
+        let few = PracticePatterns(sits: [sit(7, rating: 5), sit(7, rating: 4), sit(20, rating: 2), sit(20, rating: 0)])
+        XCTAssertFalse(few.isReady)
+        XCTAssertTrue(few.findings.isEmpty)
+    }
+
+    func testPatternsFindTheBetterTimeOfDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var patterns = PracticePatterns(sits: [
+            sit(7, rating: 5), sit(8, rating: 4), sit(9, rating: 5),
+            sit(20, rating: 2), sit(21, rating: 3), sit(22, rating: 2),
+        ])
+        patterns.calendar = calendar
+        let time = patterns.findings.first { $0.topic == "Time of day" }
+        XCTAssertEqual(time?.better, "mornings")
+        XCTAssertEqual(time?.other, "evenings")
+        XCTAssertEqual(time?.betterCount, 3)
+        XCTAssertEqual(time?.betterAverage ?? 0, 14.0 / 3, accuracy: 0.001)
+    }
+
+    func testPatternsSkipSmallOrOneSidedDifferences() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var patterns = PracticePatterns(sits: [
+            sit(7, rating: 4, lying: true), sit(8, rating: 4, lying: true), sit(9, rating: 4),
+            sit(10, rating: 4), sit(11, rating: 4, sound: "steady"),
+        ])
+        patterns.calendar = calendar
+        // All sits rated the same: nothing to report.
+        XCTAssertTrue(patterns.findings.isEmpty)
+    }
 }

@@ -29,6 +29,29 @@ final class SessionRecord {
     var startHeartRate: Double?
     var endHeartRate: Double?
     var note: String
+    /// How settled the sit felt, 1 (restless) to 5 (very settled); 0 when not rated.
+    var rating: Int = 0
+    /// The Open Sit guidance level, sound and position, for finding patterns.
+    var guidance: String = ""
+    var sound: String = ""
+    var lyingDown: Bool = false
+
+    /// What pattern-finding uses from this sit.
+    var features: SitFeatures {
+        SitFeatures(
+            date: date,
+            practice: practiceTitle,
+            minutes: seconds / 60,
+            extraMinutes: extraSeconds / 60,
+            rating: rating,
+            guidance: guidance,
+            sound: sound,
+            lyingDown: lyingDown,
+            stillShare: stillShare,
+            breathsPerMinute: breathsPerMinute,
+            heartRateDrop: startHeartRate.flatMap { start in endHeartRate.map { start - $0 } }
+        )
+    }
 
     init(
         date: Date = .now,
@@ -39,7 +62,11 @@ final class SessionRecord {
         breathsPerMinute: Double? = nil,
         startHeartRate: Double? = nil,
         endHeartRate: Double? = nil,
-        note: String = ""
+        note: String = "",
+        rating: Int = 0,
+        guidance: String = "",
+        sound: String = "",
+        lyingDown: Bool = false
     ) {
         self.date = date
         self.practiceTitle = practiceTitle
@@ -50,6 +77,10 @@ final class SessionRecord {
         self.startHeartRate = startHeartRate
         self.endHeartRate = endHeartRate
         self.note = note
+        self.rating = rating
+        self.guidance = guidance
+        self.sound = sound
+        self.lyingDown = lyingDown
     }
 }
 
