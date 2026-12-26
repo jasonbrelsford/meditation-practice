@@ -203,3 +203,78 @@ def journey(seconds):
     peak = np.max(np.abs(mix))
     if peak > 0.89: mix *= 0.89 / peak
     return mix
+
+
+def bucket_drop(f0, amp):
+    """One drop landing in a bucket of water: a soft rising plink with a hollow body. About half a second."""
+    n = int(0.6 * SR); tt = np.arange(n) / SR
+    attack = 1 - np.exp(-tt / 0.002)
+    freq = f0 * (1 + 0.45 * (1 - np.exp(-tt / 0.012)))
+    phase = 2 * np.pi * np.cumsum(freq) / SR
+    plink = np.sin(phase) * np.exp(-tt / 0.05)
+    body = 0.35 * np.sin(2 * np.pi * f0 * 0.42 * tt) * np.exp(-tt / 0.22) \
+         + 0.2 * np.sin(2 * np.pi * f0 * 1.27 * tt) * np.exp(-tt / 0.12)
+    return (plink + body) * attack * amp
+
+
+def arc_times(total):
+    """When each layer comes in, in seconds of a sit `total` seconds long (same as the app)."""
+    rain_in = max(30, 0.05 * total); rain_len = max(40, 0.08 * total)
+    surf_in = max(rain_in + rain_len + 30, 0.3 * total); surf_len = max(60, 0.25 * total)
+    bowls_in = max(surf_in + 60, 0.6 * total)
+    return rain_in, rain_len, surf_in, surf_len, bowls_in
+
+
+def journey2(seconds, sit_seconds):
+    """The journey as Jason asked on Dec 26: the chord pad alone, then very light outdoor rain with a
+    drop landing in a bucket every 13 to 20 seconds, then soft surf, then sparse bowls late in the sit.
+
+    `sit_seconds` is the length of the sit being imitated; the arc is squeezed into `seconds`,
+    but drops and bowls keep their real spacing.
+    """
+    n = int(seconds * SR); t = np.arange(n) / SR
+    ts = t * sit_seconds / seconds           # where in the imagined sit each sample falls
+    rain_in, rain_len, surf_in, surf_len, bowls_in = arc_times(sit_seconds)
+    w_rain = 0.55 * smooth(ts, rain_in, rain_in + rain_len)
+    w_surf = 0.6 * smooth(ts, surf_in, surf_in + surf_len)
+    p = norm_rms(pad(n, t, [110.0, 164.8, 220.0, 277.2]), -34)
+    pad_in = smooth(t, 0, 20)
+    mix = p * pad_in[:, None]
+    light_rain = norm_rms(lp(hp(pink(n), 400), 3000)[:, None] * np.ones((1, 2)) * 0.5
+                          + np.stack([lp(hp(pink(n), 400), 3000), lp(hp(pink(n), 400), 3000)], 1), -30)
+    mix += light_rain * w_rain[:, None]
+    mix += norm_rms(surf(n, t), -30) * w_surf[:, None]
+    # Drops in a bucket, real spacing, once the rain is in.
+    drops = np.zeros((n, 2)); at = None; bowl_times = []
+    i = int(np.argmax(w_rain > 0.3 * 0.55)) if np.any(w_rain > 0.3 * 0.55) else n
+    at = i + int(rng.uniform(2, 8) * SR)
+    drop_times = []
+    while at < n - int(0.6 * SR):
+        d = bucket_drop(rng.uniform(700, 950), rng.uniform(0.035, 0.055))
+        pan = rng.uniform(0.55, 0.65)
+        drops[at:at + len(d), 0] += d * (1 - pan); drops[at:at + len(d), 1] += d * pan
+        drop_times.append(at / SR)
+        at += int(rng.uniform(13, 20) * SR)
+    mix += drops
+    # Sparse bowls late in the sit, never within 3 seconds of a drop.
+    bowls = np.zeros((n, 2))
+    start = np.argmax(ts >= bowls_in) if np.any(ts >= bowls_in) else n
+    at = start + int(5 * SR)
+    while at < n - int(4 * SR):
+        if any(abs(at / SR - d) < 3 for d in drop_times):
+            at += int(3.5 * SR); continue
+        base = rng.choice([220.0, 277.2, 329.6]); length = min(n - at, int(14 * SR)); tt = np.arange(length) / SR
+        tone = (np.sin(2 * np.pi * base * tt) * np.exp(-tt * 0.35)
+                + 0.3 * np.sin(2 * np.pi * base * 2.76 * tt) * np.exp(-tt * 0.8)) * np.minimum(1, tt / 0.4) * 0.03
+        bowls[at:at + length, 0] += tone * 0.5; bowls[at:at + length, 1] += tone * 0.5
+        at += int(rng.uniform(30, 50) * SR)
+    mix += bowls
+    mix += norm_rms(beat(n, t, 180.0, 6.0, 1.0), -46)
+    for c in range(2):
+        mix[:, c] = lp(hp(mix[:, c], 70), 7000, 1)
+    mix *= 10 ** (-28 / 20) / (np.sqrt(np.mean(mix[-n // 3:] ** 2)) + 1e-12)
+    fade = int(4 * SR); ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
+    mix[-fade:] *= ramp[::-1, None]
+    peak = np.max(np.abs(mix))
+    if peak > 0.89: mix *= 0.89 / peak
+    return mix, drop_times

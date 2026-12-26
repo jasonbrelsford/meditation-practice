@@ -142,7 +142,8 @@ final class SessionPlayer {
         }
         stepElapsed += dt
         totalElapsed += dt
-        soundscape.setProgress(totalElapsed / max(practice.totalSeconds, 1), secondsLeft: remaining)
+        soundscape.setProgress(totalElapsed / max(practice.totalSeconds, 1), secondsLeft: remaining,
+                               elapsed: totalElapsed, total: practice.totalSeconds)
         if stepElapsed >= step.seconds {
             moveTo(stepIndex + 1)
         }
@@ -170,7 +171,7 @@ final class SessionPlayer {
     /// The set time is up: ring the bell, say the closing words, and keep sitting.
     private func beginOvertime() {
         totalElapsed = practice.totalSeconds
-        soundscape.setProgress(1, secondsLeft: 0)
+        soundscape.setProgress(1, secondsLeft: 0, elapsed: practice.totalSeconds, total: practice.totalSeconds)
         soundscape.holdBowls(seconds: 25)
         stepElapsed = step.seconds
         isOvertime = true

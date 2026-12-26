@@ -347,4 +347,23 @@ final class PracticeTests: XCTestCase {
         XCTAssertEqual(progress.current, .hum)
         XCTAssertTrue(PathProgress(sits: [], allOpen: true).isOpen(.ahead))
     }
+
+    func testJourneyStartsWithTheChordAlone() {
+        for minutes in [10.0, 30, 60] {
+            let total = minutes * 60
+            let start = SynthState.weights(elapsed: 10, total: total, sinceStart: 10)
+            XCTAssertEqual(start.rain, 0)
+            XCTAssertEqual(start.surf, 0)
+            XCTAssertFalse(start.bowls)
+            let a = SynthState.arcTimes(total: total)
+            XCTAssertLessThan(a.rainIn, a.surfIn)
+            XCTAssertLessThan(a.surfIn, a.bowlsIn)
+            XCTAssertLessThan(a.bowlsIn, total, "\(minutes) min")
+            let end = SynthState.weights(elapsed: total, total: total, sinceStart: total)
+            XCTAssertEqual(end.pad, 1)
+            XCTAssertEqual(end.rain, 0.55, accuracy: 0.001)
+            XCTAssertEqual(end.surf, 0.6, accuracy: 0.001)
+            XCTAssertTrue(end.bowls)
+        }
+    }
 }
