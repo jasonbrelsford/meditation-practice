@@ -96,7 +96,7 @@ struct SessionView: View {
                 breathsPerMinute: body_.averageBreathsPerMinute,
                 startHeartRate: startHeartRate,
                 endHeartRate: watch.isLive ? watch.heartRate : nil,
-                onSave: { note in save(note: note) },
+                onSave: { note, rating in save(note: note, rating: rating) },
                 onClose: { dismiss() }
             )
             .interactiveDismissDisabled()
@@ -202,7 +202,7 @@ struct SessionView: View {
         }
     }
 
-    private func save(note: String) {
+    private func save(note: String, rating: Int) {
         guard !saved else { return }
         saved = true
         modelContext.insert(SessionRecord(
@@ -213,7 +213,11 @@ struct SessionView: View {
             breathsPerMinute: body_.averageBreathsPerMinute,
             startHeartRate: startHeartRate,
             endHeartRate: watch.isLive ? watch.heartRate : nil,
-            note: note
+            note: note,
+            rating: rating,
+            guidance: options.guidance?.rawValue ?? "",
+            sound: options.sound.rawValue,
+            lyingDown: options.lyingDown
         ))
     }
 
@@ -300,10 +304,11 @@ struct SummaryView: View {
     let breathsPerMinute: Double?
     let startHeartRate: Double?
     let endHeartRate: Double?
-    let onSave: (String) -> Void
+    let onSave: (String, Int) -> Void
     let onClose: () -> Void
 
     @State private var note = ""
+    @State private var rating = 0
 
     var body: some View {
         NavigationStack {
@@ -326,9 +331,18 @@ struct SummaryView: View {
                 } footer: {
                     Text("These describe the body, not the meditation. A restless day still counts.")
                 }
-                Section("How was it?") {
+                Section {
+                    Picker("Rating", selection: $rating) {
+                        Text("–").tag(0)
+                        ForEach(1...5, id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                     TextField("Anything you noticed", text: $note, axis: .vertical)
                         .lineLimit(3...6)
+                } header: {
+                    Text("How settled did it feel?")
+                } footer: {
+                    Text("1 is restless, 5 is very settled. After five rated sits, Your patterns compares what went with your better sits. It all stays on this phone.")
                 }
             }
             .navigationTitle("Well done")
@@ -336,7 +350,7 @@ struct SummaryView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        onSave(note)
+                        onSave(note, rating)
                         onClose()
                     }
                 }

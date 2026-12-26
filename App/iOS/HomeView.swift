@@ -73,6 +73,7 @@ struct HomeView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         StreakRow(records: records)
+                        NavigationLink("Your patterns") { PatternsView() }
                         ForEach(records.prefix(20)) { record in
                             HistoryRow(record: record)
                         }
