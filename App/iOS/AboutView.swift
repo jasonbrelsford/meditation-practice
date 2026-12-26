@@ -27,7 +27,8 @@ struct AboutView: View {
             }
 
             Section("Background sounds") {
-                Text("The sounds are made live on the phone, so they change slowly and never repeat. The surf, rain, drone and bowls can carry a quiet beat far underneath: binaural in headphones, and a version for speakers without them. You can turn the beat off. Studies on beats are mixed: some find small drops in anxiety, and brain recordings mostly don't show the brain following the beat. Treat them as a sound you may or may not like, not as a brain treatment.")
+                Text("The sounds are made live on the phone, so they never loop. Each one has its own switch under Background sound. By default you hear a soft chord with a gentle heartbeat-like pulse (its notes are tuned a hair apart, so it pulses about 72 times a minute), and far underneath it a very quiet 6 Hz beat: binaural in headphones, a version for speakers without them.")
+                Text("Studies on beats are mixed: some find small drops in anxiety, and brain recordings mostly don't show the brain following the beat. No study we found shows that water drops or other nature sounds deepen meditation. Treat every sound as something you may or may not like, and rate your sits: Your patterns shows which sounds go with your better ones.")
                 Text("Keep the volume low. Don't use them while driving or operating anything. If you have epilepsy, a hearing condition or a heart condition, check with your doctor first.")
             }
 

@@ -55,12 +55,15 @@ def smooth_random(n, every_s, lo, hi):
     f = 0.5 - 0.5 * np.cos(np.pi * f)
     return vals[i] * (1 - f) + vals[np.minimum(i + 1, pts - 1)] * f
 
-def pad(n, t, notes, level=1.0):
-    """Soft chord: each note is two slightly detuned sines with a slow swell, no attack."""
+def pad(n, t, notes, level=1.0, detune=0.6):
+    """Soft chord: each note is two slightly detuned sines with a slow swell, no attack.
+
+    The two partials sit `detune` Hz either side of the note, so the chord pulses 2 x detune
+    times a second (1.2 Hz, about 72 a minute: the "heartbeat"). With detune=0 it holds steady."""
     out = np.zeros((n, 2))
     for k, f in enumerate(notes):
         swell = 0.55 + 0.45 * np.sin(2 * np.pi * t / (23 + 7 * k) + k)
-        for d, pan in ((-0.6, 0.35), (0.6, 0.65)):
+        for d, pan in ((-detune, 0.35), (detune, 0.65)):
             ph = rng.uniform(0, 2 * np.pi)
             s = np.sin(2 * np.pi * (f + d) * t + ph) + 0.18 * np.sin(2 * np.pi * 2 * (f + d) * t + ph)
             out[:, 0] += s * swell * (1 - pan)
@@ -278,3 +281,18 @@ def journey2(seconds, sit_seconds):
     peak = np.max(np.abs(mix))
     if peak > 0.89: mix *= 0.89 / peak
     return mix, drop_times
+
+
+def chord_default(seconds, heartbeat=True, beat_on=True):
+    """The default sound since Dec 26: the chord (with or without its heartbeat pulse) and the quiet 6 Hz beat.
+    Levels match the app: chord at 0.02 RMS, beat at 0.005 RMS."""
+    n = int(seconds * SR); t = np.arange(n) / SR
+    mix = norm_rms(pad(n, t, [110.0, 164.8, 220.0, 277.2], detune=0.6 if heartbeat else 0.0), -34)
+    if beat_on:
+        mix += norm_rms(beat(n, t, 180.0, 6.0, 1.0), -46)
+    for c in range(2):
+        mix[:, c] = lp(hp(mix[:, c], 70), 7000, 1)
+    mix = norm_rms(mix, -30)
+    fade = int(6 * SR); ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
+    mix[:fade] *= ramp[:, None]; mix[-fade:] *= ramp[::-1, None]
+    return mix

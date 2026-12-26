@@ -24,8 +24,7 @@ struct SessionView: View {
         self.options = options
         _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn,
                                                   guideVoice: VoicePlayer.resolve(options.guideVoice),
-                                                  sound: options.sound, soundLevel: options.soundLevel,
-                                                  beat: options.beatOn))
+                                                  layers: options.layers, soundLevel: options.soundLevel))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         var coach = Coach()
         coach.enabled = options.coachOn
@@ -36,7 +35,7 @@ struct SessionView: View {
         VStack(spacing: 16) {
             header
             if player.practice.isSit {
-                SitClock(player: player, showsBeat: options.sound.canHaveBeat && options.beatOn)
+                SitClock(player: player, showsBeat: options.layers.contains(.beat))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
             } else {
@@ -217,7 +216,7 @@ struct SessionView: View {
             note: note,
             rating: rating,
             guidance: options.guidance?.rawValue ?? "",
-            sound: options.sound.rawValue,
+            sound: options.layers.saved,
             lyingDown: options.lyingDown,
             pathStage: player.practice.pathStage,
             setSeconds: player.practice.totalSeconds
@@ -395,7 +394,7 @@ struct SitClock: View {
                 }
                 .frame(width: side, height: side)
                 if showsBeat {
-                    Label(player.soundUsesHeadphones ? "Headphones: quiet binaural beat" : "Speaker: quiet beat for speakers",
+                    Label(player.soundUsesHeadphones ? "Headphones: 6 Hz beat plays binaural" : "Speaker: 6 Hz beat in its speaker version",
                           systemImage: player.soundUsesHeadphones ? "headphones" : "speaker.wave.2")
                         .font(.caption)
                         .foregroundStyle(.secondary)
