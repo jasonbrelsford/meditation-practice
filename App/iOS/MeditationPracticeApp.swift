@@ -102,7 +102,9 @@ enum Prefs {
     static let placement = "placement"
     static let standMinutes = "standMinutes"
     /// A recorded voice's id, or GuideVoice.phone. Empty means the first recorded voice.
-    static let guideVoice = "guideVoice"
+    /// A new key since the recorded voices arrived, so anyone who only had the phone voice
+    /// to choose from starts on a recorded voice.
+    static let guideVoice = "guideVoiceRecorded"
     static let sitMinutes = "sitMinutes"
     static let guidance = "guidance"
     static let sound = "sound"

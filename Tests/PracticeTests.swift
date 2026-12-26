@@ -388,4 +388,12 @@ final class PracticeTests: XCTestCase {
         XCTAssertEqual(Set<SoundLayer>(saved: "beat+chord+nonsense"), [.chord, .beat])
         XCTAssertTrue(Set<SoundLayer>(saved: "journey").isEmpty, "An older single sound choice isn't carried over")
     }
+
+    func testRecordedVoicesAreInstalled() {
+        let ids = VoicePlayer.installedVoices.map(\.id)
+        for id in ["athena", "pluto", "odysseus", "draco"] {
+            XCTAssertTrue(ids.contains(id), "\(id) should have every line in the app")
+        }
+        XCTAssertNotNil(VoicePlayer.resolve(""), "Someone who never picked a voice gets a recorded one")
+    }
 }
