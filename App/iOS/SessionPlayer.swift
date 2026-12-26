@@ -290,7 +290,13 @@ final class VoicePlayer: NSObject {
     }
 
     static func recordingURL(voice: String, clip: String) -> URL? {
-        Bundle.main.url(forResource: "\(voice)_\(clip)", withExtension: "m4a")
+        if let url = Bundle.main.url(forResource: "\(voice)_\(clip)", withExtension: "m4a") { return url }
+        // A voice missing a point's traditional name says its plain name instead ("Crown."),
+        // so a small gap never brings in the phone's voice.
+        if clip.hasPrefix("name_") {
+            return Bundle.main.url(forResource: "\(voice)_plain_\(clip.dropFirst(5))", withExtension: "m4a")
+        }
+        return nil
     }
 
     /// The recorded voices whose every line is in the app, in picker order.

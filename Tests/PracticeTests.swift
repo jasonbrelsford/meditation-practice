@@ -391,10 +391,12 @@ final class PracticeTests: XCTestCase {
 
     func testRecordedVoicesAreInstalled() {
         let ids = VoicePlayer.installedVoices.map(\.id)
-        for id in ["athena", "pluto", "odysseus", "draco"] {
+        for id in ["pandora", "athena", "pluto", "odysseus", "draco"] {
             XCTAssertTrue(ids.contains(id), "\(id) should have every line in the app")
         }
-        XCTAssertNotNil(VoicePlayer.resolve(""), "Someone who never picked a voice gets a recorded one")
+        XCTAssertEqual(VoicePlayer.resolve(""), "pandora", "Someone who never picked a voice gets Pandora")
+        XCTAssertEqual(VoicePlayer.recordingURL(voice: "pandora", clip: "name_baihui")?.lastPathComponent,
+                       "pandora_plain_baihui.m4a", "A missing name falls back to the plain name")
     }
 
     // MARK: - Heartbeat and breath swell following the body
