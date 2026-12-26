@@ -1,0 +1,217 @@
+import Foundation
+
+/// The guided practices. All script text here is original to this app.
+enum PracticeLibrary {
+
+    // MARK: - Small circulation
+
+    /// The small circulation: settle, carry attention around the loop of points
+    /// like a ping-pong ball sliding from one to the next, then gather and sink.
+    static func smallCirculation(
+        rounds: Int = 6,
+        pace: OrbitPace = .steady,
+        naming: PointNaming = .traditional
+    ) -> Practice {
+        var steps: [Step] = []
+
+        steps.append(Step(
+            phase: .settle,
+            title: "Settle",
+            cue: "Welcome. Sit near the front of your seat with your feet flat, or stand with your knees soft. Let your shoulders drop, and let your hands rest.",
+            detail: "Feet flat. Spine tall but easy. Shoulders heavy. Eyes open or closed, whichever is easier.",
+            seconds: 40,
+            bell: true
+        ))
+        steps.append(Step(
+            phase: .settle,
+            title: "Tongue to the palate",
+            cue: "Rest the tip of your tongue lightly on the roof of your mouth, just behind the front teeth. Keep it there for the whole practice.",
+            detail: "Tongue tip resting just behind the upper teeth. This joins the front and back of the loop.",
+            seconds: 20
+        ))
+        steps.append(Step(
+            phase: .settle,
+            title: "Breathe into the belly",
+            cue: "Let the breath move the belly, not the chest. Breathe in for four, and out for six. Each out-breath settles downward, like sand sinking in still water.",
+            detail: "In for 4, out for 6. The belly moves, the chest stays quiet.",
+            seconds: 60,
+            pace: .settling
+        ))
+        steps.append(Step(
+            phase: .settle,
+            title: "Palms over the lower belly",
+            cue: "Place your palms over your lower belly, one over the other. Feel the warmth of your hands. This is \(naming.spoken(.xiaDantian)), where every round begins and ends.",
+            detail: "Laogong, the center of the palms, rests over Xia Dantian. Notice warmth, weight, the breath under your hands.",
+            seconds: 40,
+            focus: .xiaDantian,
+            pace: .settling
+        ))
+        steps.append(Step(
+            phase: .orbit,
+            title: "The ball",
+            cue: "Now picture a small ball of light, like a ping-pong ball, resting in your lower belly. As each point is called, let the ball slide along to it. Don't push it. If you lose track, just start again from the last point you heard.",
+            detail: "Picture a light ball at the lower belly. It slides to each point as it's named. Lost track? Start from the last point called.",
+            seconds: 25,
+            focus: .xiaDantian
+        ))
+
+        let perPoint = pace.secondsPerPoint
+        for round in 1...max(1, rounds) {
+            for (index, point) in FocusPoint.orbit.enumerated() {
+                let firstRound = round == 1
+                let spoken = naming.spoken(point)
+                var cue = spoken
+                if firstRound {
+                    cue = "\(spoken). \(point.location)"
+                }
+                if index == 0 && round > 1 {
+                    cue = "\(spoken). Round \(round)."
+                }
+                steps.append(Step(
+                    phase: .orbit,
+                    title: point.name,
+                    cue: cue,
+                    detail: "\(point.plainName). \(point.location)",
+                    seconds: firstRound ? max(perPoint, 12) : perPoint,
+                    focus: point
+                ))
+            }
+        }
+
+        steps.append(contentsOf: closing(naming: naming))
+        return Practice(
+            kind: .smallCirculation,
+            title: "Small Circulation",
+            subtitle: "Guide a ball of attention around the loop of points, then gather and sink.",
+            steps: steps
+        )
+    }
+
+    // MARK: - Standing root
+
+    /// Standing practice (zhan zhuang): sink the weight, root through the soles.
+    static func standingRoot(minutes: Int = 8, naming: PointNaming = .traditional) -> Practice {
+        var steps: [Step] = []
+        steps.append(Step(
+            phase: .settle,
+            title: "Find your stance",
+            cue: "Stand with your feet shoulder-width apart, toes forward. Unlock your knees and let them bend a little, as if you were about to sit on a high stool.",
+            detail: "Feet shoulder-width. Knees soft and slightly bent. Weight even between both feet.",
+            seconds: 30,
+            bell: true
+        ))
+        steps.append(Step(
+            phase: .settle,
+            title: "Embrace the tree",
+            cue: "Raise your arms to chest height in a loose circle, as if hugging a large tree. Let the elbows hang. Let the shoulders drop away from the ears.",
+            detail: "Arms in a loose circle at chest height. Elbows heavy. Fingers apart. Shoulders down.",
+            seconds: 30
+        ))
+        steps.append(Step(
+            phase: .root,
+            title: "Weight into the soles",
+            cue: "Feel your weight pour down through your legs into \(naming.spoken(.yongquan)), the soles of the feet. Let the ground hold you.",
+            detail: "Yongquan, behind the ball of each foot. Let the weight pour down into it.",
+            seconds: 45,
+            focus: .yongquan,
+            pace: .sinking
+        ))
+        steps.append(Step(
+            phase: .root,
+            title: "Sink on the out-breath",
+            cue: "Each out-breath sinks a little lower. Breathe in for four, and out for eight. Nothing to lift, nothing to hold up.",
+            detail: "In for 4, out for 8. Every exhale drops the weight a little more.",
+            seconds: 60,
+            focus: .xiaDantian,
+            pace: .sinking
+        ))
+        steps.append(Step(
+            phase: .root,
+            title: "Heavy tailbone",
+            cue: "Let the tailbone hang heavy, like a plumb line. The lower back lengthens by itself. Relax rather than push.",
+            detail: "Weilu hangs heavy. Lower back long. If you're forcing anything, let it go.",
+            seconds: 45,
+            focus: .weilu,
+            pace: .sinking
+        ))
+
+        // 210 s of setup before, 150 s of lowering the arms and closing after.
+        let holdSeconds = max(60, Double(minutes) * 60 - 210 - 150)
+        let reminders = [
+            "Soften the knees. Let the weight drop into the feet.",
+            "Shoulders heavy. Elbows heavy.",
+            "If the head feels busy, bring attention down to the belly and the soles.",
+            "Nothing to do. Just stand, and let the ground hold you.",
+        ]
+        let chunk = holdSeconds / Double(reminders.count)
+        for reminder in reminders {
+            steps.append(Step(
+                phase: .root,
+                title: "Stand",
+                cue: reminder,
+                detail: "Stay. Breathe low and slow. Weight in the soles.",
+                seconds: chunk,
+                focus: .yongquan
+            ))
+        }
+        steps.append(Step(
+            phase: .close,
+            title: "Lower the arms",
+            cue: "Slowly lower your arms and rest your palms over your lower belly.",
+            detail: "Palms over Xia Dantian.",
+            seconds: 30,
+            focus: .laogong
+        ))
+        steps.append(contentsOf: closing(naming: naming, includeGather: false))
+        return Practice(
+            kind: .standingRoot,
+            title: "Standing Root",
+            subtitle: "Stand like a tree. Pour the weight into your soles and let the breath sink.",
+            steps: steps
+        )
+    }
+
+    // MARK: - Closing
+
+    /// Every practice ends the same way: gather at the lower belly, sink to the soles, rest.
+    static func closing(naming: PointNaming, includeGather: Bool = true) -> [Step] {
+        var steps: [Step] = []
+        if includeGather {
+            steps.append(Step(
+                phase: .close,
+                title: "Gather",
+                cue: "Let the ball come to rest in \(naming.spoken(.xiaDantian)), your lower belly. Place your palms there again. Let everything you've stirred up settle and collect there.",
+                detail: "The ball rests at the lower belly. Palms over it. Let it collect and settle.",
+                seconds: 45,
+                focus: .xiaDantian,
+                pace: .sinking,
+                bell: true
+            ))
+        }
+        steps.append(Step(
+            phase: .close,
+            title: "Sink",
+            cue: "Now let your attention drop down through your legs to the soles of your feet. Feel the floor. Feel your weight.",
+            detail: "Down through the legs to Yongquan. Feel the floor under you.",
+            seconds: 40,
+            focus: .yongquan,
+            pace: .sinking
+        ))
+        steps.append(Step(
+            phase: .rest,
+            title: "Rest",
+            cue: "Rest here. Nothing to do.",
+            detail: "Just sit, or stand. Let whatever comes come and go.",
+            seconds: 60
+        ))
+        steps.append(Step(
+            phase: .close,
+            title: "Finish",
+            cue: "To finish, rub your palms together until they're warm, and gently wash your face with them. Take your time getting up.",
+            detail: "Rub the palms warm. Wash the face with them. Move slowly.",
+            seconds: 20,
+            bell: true
+        ))
+        return steps
+    }
+}

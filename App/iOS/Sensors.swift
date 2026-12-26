@@ -1,0 +1,190 @@
+import CoreMotion
+import Observation
+import WatchConnectivity
+
+/// Uses the iPhone's motion sensors to notice stillness, and breathing when the phone rests on the belly.
+@MainActor
+@Observable
+final class BodySensor {
+    enum Placement: String, CaseIterable, Identifiable {
+        case lap, belly, pocket, away
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .lap: return "In my lap or hands"
+            case .belly: return "On my belly (lying down)"
+            case .pocket: return "In a pocket (standing)"
+            case .away: return "Not on me"
+            }
+        }
+    }
+
+    let placement: Placement
+    private(set) var stillness: Double?
+    private(set) var breathsPerMinute: Double?
+    private(set) var isAvailable = true
+
+    /// Share of samples (after the first 30 seconds) where the body was still.
+    var stillShare: Double? {
+        guard countedSamples > 40 else { return nil }
+        return Double(stillSamples) / Double(countedSamples)
+    }
+
+    @ObservationIgnored private let manager = CMMotionManager()
+    @ObservationIgnored private var meter = StillnessMeter()
+    @ObservationIgnored private var breath = BreathEstimator(threshold: 0.0025)
+    @ObservationIgnored private var referenceGravity: CMAcceleration?
+    @ObservationIgnored private var startTime: Double?
+    @ObservationIgnored private var stillSamples = 0
+    @ObservationIgnored private var countedSamples = 0
+    @ObservationIgnored private var breathRates: [Double] = []
+    @ObservationIgnored private var lastBreathRecord: Double = 0
+
+    init(placement: Placement) {
+        self.placement = placement
+        // Standing sways more than sitting, so allow more movement before calling it restless.
+        if placement == .pocket { meter.restlessRMS = 0.05 }
+    }
+
+    /// Average breathing rate across the session, when the phone could count it.
+    var averageBreathsPerMinute: Double? {
+        guard !breathRates.isEmpty else { return nil }
+        return breathRates.reduce(0, +) / Double(breathRates.count)
+    }
+
+    func start() {
+        guard placement != .away else { return }
+        guard manager.isDeviceMotionAvailable else {
+            isAvailable = false
+            return
+        }
+        manager.deviceMotionUpdateInterval = 1.0 / 20.0
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let motion else { return }
+            MainActor.assumeIsolated {
+                self?.handle(motion)
+            }
+        }
+    }
+
+    func stop() {
+        manager.stopDeviceMotionUpdates()
+    }
+
+    private func handle(_ motion: CMDeviceMotion) {
+        let t = motion.timestamp
+        if startTime == nil { startTime = t }
+        let elapsed = t - (startTime ?? t)
+
+        let a = motion.userAcceleration
+        let magnitude = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
+        meter.add(acceleration: magnitude, at: t)
+        stillness = meter.score
+
+        if elapsed > 30, let score = meter.score {
+            countedSamples += 1
+            if score > 0.7 { stillSamples += 1 }
+        }
+
+        guard placement == .belly else { return }
+        // Tilt away from the resting position. The belly rising and falling rocks the phone slightly.
+        let g = motion.gravity
+        if referenceGravity == nil, elapsed > 1 { referenceGravity = g }
+        guard let ref = referenceGravity else { return }
+        let dot = max(-1, min(1, g.x * ref.x + g.y * ref.y + g.z * ref.z))
+        breath.add(acos(dot), at: t)
+        breathsPerMinute = breath.breathsPerMinute(now: t)
+        if let bpm = breathsPerMinute, t - lastBreathRecord >= 10 {
+            breathRates.append(bpm)
+            lastBreathRecord = t
+        }
+    }
+}
+
+/// Uses AirPods head tracking to notice the head drifting from where it started.
+@MainActor
+@Observable
+final class HeadSensor {
+    private(set) var isConnected = false
+    /// How far the head has tilted from its starting position, in degrees.
+    private(set) var driftDegrees: Double?
+
+    @ObservationIgnored private let manager = CMHeadphoneMotionManager()
+    @ObservationIgnored private var reference: (pitch: Double, roll: Double)?
+    @ObservationIgnored private var firstSample: Double?
+
+    func start() {
+        guard manager.isDeviceMotionAvailable else { return }
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let motion else { return }
+            MainActor.assumeIsolated {
+                self?.handle(motion)
+            }
+        }
+    }
+
+    func stop() {
+        manager.stopDeviceMotionUpdates()
+    }
+
+    /// Take the current position as upright.
+    func recenter() {
+        reference = nil
+        firstSample = nil
+    }
+
+    private func handle(_ motion: CMDeviceMotion) {
+        isConnected = true
+        let t = motion.timestamp
+        if firstSample == nil { firstSample = t }
+        let pitch = motion.attitude.pitch
+        let roll = motion.attitude.roll
+        // Give people a few seconds to settle before taking their upright position.
+        guard t - (firstSample ?? t) > 8 else { return }
+        if reference == nil { reference = (pitch, roll) }
+        guard let ref = reference else { return }
+        let dp = pitch - ref.pitch
+        let dr = roll - ref.roll
+        driftDegrees = (dp * dp + dr * dr).squareRoot() * 180 / .pi
+    }
+}
+
+/// Receives heart rate and wrist stillness from the Watch app, when it's running.
+@MainActor
+@Observable
+final class WatchLink: NSObject, WCSessionDelegate {
+    private(set) var heartRate: Double?
+    private(set) var wristStillness: Double?
+    private(set) var lastUpdate: Date?
+
+    /// Watch data counts as live for 20 seconds after it arrives.
+    var isLive: Bool {
+        guard let lastUpdate else { return false }
+        return Date.now.timeIntervalSince(lastUpdate) < 20
+    }
+
+    func activate() {
+        guard WCSession.isSupported() else { return }
+        WCSession.default.delegate = self
+        WCSession.default.activate()
+    }
+
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+
+    nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        session.activate()
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        let hr = message[WatchKeys.heartRate] as? Double
+        let still = message[WatchKeys.stillness] as? Double
+        Task { @MainActor in
+            if let hr { self.heartRate = hr }
+            if let still { self.wristStillness = still }
+            self.lastUpdate = .now
+        }
+    }
+}

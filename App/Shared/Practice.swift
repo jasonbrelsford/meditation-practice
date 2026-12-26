@@ -1,0 +1,88 @@
+import Foundation
+
+/// A paced breath: seconds in, seconds out.
+struct BreathPace: Codable, Hashable {
+    var inhale: Double
+    var exhale: Double
+
+    var breathsPerMinute: Double { 60 / (inhale + exhale) }
+
+    static let settling = BreathPace(inhale: 4, exhale: 6)
+    static let sinking = BreathPace(inhale: 4, exhale: 8)
+}
+
+/// One step of a guided session.
+struct Step: Identifiable, Hashable {
+    enum Phase: String, Codable { case settle, orbit, root, close, rest }
+
+    let id = UUID()
+    var phase: Phase
+    var title: String
+    /// What the voice says when the step starts. Empty means silence.
+    var cue: String
+    /// What the screen shows during the step.
+    var detail: String
+    var seconds: Double
+    var focus: FocusPoint?
+    var pace: BreathPace?
+    /// Ring the bell as the step starts.
+    var bell: Bool = false
+}
+
+/// A whole guided practice.
+struct Practice: Identifiable, Hashable {
+    enum Kind: String, Codable { case smallCirculation, standingRoot }
+
+    var kind: Kind
+    var title: String
+    var subtitle: String
+    var steps: [Step]
+
+    var id: String { kind.rawValue }
+    var totalSeconds: Double { steps.reduce(0) { $0 + $1.seconds } }
+    var minutes: Int { Int((totalSeconds / 60).rounded()) }
+}
+
+/// How the voice names the points.
+enum PointNaming: String, CaseIterable, Codable, Identifiable {
+    case traditional, plain, both
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .traditional: return "Chinese names"
+        case .plain: return "Plain names"
+        case .both: return "Both"
+        }
+    }
+
+    func spoken(_ point: FocusPoint) -> String {
+        switch self {
+        case .traditional: return point.spokenName
+        case .plain: return point.plainName
+        case .both: return "\(point.spokenName), \(point.plainName.lowercased())"
+        }
+    }
+}
+
+/// Speed of the small circulation, in seconds per point.
+enum OrbitPace: String, CaseIterable, Codable, Identifiable {
+    case slow, steady, brisk
+    var id: String { rawValue }
+
+    var secondsPerPoint: Double {
+        switch self {
+        case .slow: return 12
+        case .steady: return 8
+        case .brisk: return 5
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .slow: return "Slow"
+        case .steady: return "Steady"
+        case .brisk: return "Brisk"
+        }
+    }
+}
