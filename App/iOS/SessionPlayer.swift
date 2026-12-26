@@ -35,14 +35,13 @@ final class SessionPlayer {
     static let tick: Double = 0.1
 
     init(practice: Practice, voiceOn: Bool, bellOn: Bool, guideVoice: String? = nil,
-         sound: SoundChoice = .none, soundLevel: Double = 0.35, beat: Bool = true) {
+         layers: Set<SoundLayer> = [], soundLevel: Double = 0.35) {
         self.practice = practice
         self.voiceOn = voiceOn
         self.bellOn = bellOn
         self.voice = VoicePlayer(voice: guideVoice)
         let pace = practice.steps.first(where: { $0.pace != nil })?.pace ?? .settling
-        self.soundscape = Soundscape(choice: sound, level: soundLevel, beat: beat,
-                                     inhale: pace.inhale, exhale: pace.exhale)
+        self.soundscape = Soundscape(layers: layers, level: soundLevel, inhale: pace.inhale, exhale: pace.exhale)
     }
 
     /// Whether a beat sound is playing as binaural beats (headphones) rather than on the speaker.
@@ -142,8 +141,7 @@ final class SessionPlayer {
         }
         stepElapsed += dt
         totalElapsed += dt
-        soundscape.setProgress(totalElapsed / max(practice.totalSeconds, 1), secondsLeft: remaining,
-                               elapsed: totalElapsed, total: practice.totalSeconds)
+        soundscape.setTimeLeft(remaining)
         if stepElapsed >= step.seconds {
             moveTo(stepIndex + 1)
         }
@@ -171,7 +169,6 @@ final class SessionPlayer {
     /// The set time is up: ring the bell, say the closing words, and keep sitting.
     private func beginOvertime() {
         totalElapsed = practice.totalSeconds
-        soundscape.setProgress(1, secondsLeft: 0, elapsed: practice.totalSeconds, total: practice.totalSeconds)
         soundscape.holdBowls(seconds: 25)
         stepElapsed = step.seconds
         isOvertime = true

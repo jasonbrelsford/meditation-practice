@@ -1,0 +1,66 @@
+import SwiftUI
+
+/// Every background sound as its own switch, so people can layer what they like.
+struct SoundSettingsView: View {
+    @AppStorage(Prefs.soundLayers) private var saved = SoundLayer.defaults.saved
+    @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
+
+    private var layers: Set<SoundLayer> { Set(saved: saved) }
+
+    private func binding(_ layer: SoundLayer) -> Binding<Bool> {
+        Binding(
+            get: { layers.contains(layer) },
+            set: { isOn in
+                var set = layers
+                if isOn { set.insert(layer) } else { set.remove(layer) }
+                saved = set.saved
+            }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(SoundLayer.allCases) { layer in
+                    Toggle(isOn: binding(layer)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(layer.label)
+                            Text(layer.note).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(layer.needsChord && !layers.contains(.chord))
+                }
+            } header: {
+                Text("Sounds")
+            } footer: {
+                Text("Turn on any mix. The sounds are made live on the phone, so they never loop. They start quietly and fade in over a few seconds.")
+            }
+            Section {
+                LabeledContent("Level") {
+                    Slider(value: $soundLevel, in: 0.05...1)
+                        .frame(maxWidth: 200)
+                        .accessibilityLabel("Sound level")
+                }
+                Button("Back to the default: chord, heartbeat and 6 Hz beat") {
+                    saved = SoundLayer.defaults.saved
+                }
+            } footer: {
+                Text("Keep the volume low. Don't use the sounds while driving. If you have epilepsy, a hearing condition or a heart condition, check with your doctor first. Rate your sits, and Your patterns will show whether a sound goes with your better sits.")
+            }
+        }
+        .navigationTitle("Background sound")
+    }
+
+    /// A short summary for the setup screen, like "Chord, heartbeat, 6 Hz beat".
+    static func summary(_ saved: String) -> String {
+        let names = SoundLayer.allCases.filter { Set(saved: saved).contains($0) }.map { layer -> String in
+            switch layer {
+            case .heartbeat: return "heartbeat"
+            case .beat: return "6 Hz beat"
+            default: return layer.label.lowercased()
+            }
+        }
+        guard let first = names.first else { return "None" }
+        return ([first.prefix(1).uppercased() + first.dropFirst()] + names.dropFirst()).joined(separator: ", ")
+    }
+}

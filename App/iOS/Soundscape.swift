@@ -1,42 +1,58 @@
 import AVFoundation
 
-/// A background sound for a session, made live by code so it never loops.
-enum SoundChoice: String, CaseIterable, Codable, Identifiable {
-    case none, journey, surf, rain, drone, bowls, steady, breath
+/// One layer of the background sound. Each can be turned on or off on its own, and they mix together.
+enum SoundLayer: String, CaseIterable, Codable, Identifiable {
+    case chord, heartbeat, beat, waves, rain, drops, bowls, wind, hum, breath
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .none: return "None"
-        case .journey: return "Chord, rain, surf and bowls"
-        case .surf: return "Surf and pad"
-        case .rain: return "Soft rain"
-        case .drone: return "Warm drone"
+        case .chord: return "Chord"
+        case .heartbeat: return "Heartbeat pulse in the chord"
+        case .beat: return "6 Hz beat (headphones or speaker)"
+        case .waves: return "Waves"
+        case .rain: return "Light rain"
+        case .drops: return "Drops in a bucket"
         case .bowls: return "Distant bowls"
-        case .steady: return "Steady low noise"
+        case .wind: return "Wind"
+        case .hum: return "Low hum"
         case .breath: return "Breath pacer"
         }
     }
 
     var note: String {
         switch self {
-        case .none: return "Silence."
-        case .journey: return "Starts with a soft chord on its own. Very light rain comes in, with a drop landing in a bucket every so often, then gentle surf, and late in the sit a faint singing bowl now and then. It follows the length of your sit."
-        case .surf: return "Slow waves with a gentle chord underneath."
-        case .rain: return "Light rain with scattered drops and a soft chord."
-        case .drone: return "Soft wind with a warm, low hum."
-        case .bowls: return "Soft wind with a faint singing bowl now and then."
-        case .steady: return "A soft, even sound like distant surf."
+        case .chord: return "A soft, warm chord of four notes that swell slowly."
+        case .heartbeat: return "The chord's notes are tuned a hair apart, so it pulses gently, about 72 times a minute. Off, the chord holds steady."
+        case .beat: return "A very quiet tone far underneath, pulsing six times a second: binaural in headphones, a version for speakers without them. Not the heartbeat pulse."
+        case .waves: return "Slow waves about every ten seconds."
+        case .rain: return "Very light rain, heard from outdoors."
+        case .drops: return "A single drop landing in a bucket every 13 to 20 seconds."
+        case .bowls: return "A faint singing bowl every half minute or so, kept away from the app's bells."
+        case .wind: return "Soft wind that rises and falls."
+        case .hum: return "A low, steady hum under everything."
         case .breath: return "A soft tone that swells as you breathe in and fades as you breathe out."
         }
     }
 
-    /// The four layered soundscapes can carry a quiet beat underneath.
-    var canHaveBeat: Bool { self == .journey || self == .surf || self == .rain || self == .drone || self == .bowls }
+    /// The layers a new or updated app starts with: the chord with its heartbeat pulse, and the quiet beat under it.
+    static let defaults: Set<SoundLayer> = [.chord, .heartbeat, .beat]
+
+    /// The layers that only make sense with the chord on.
+    var needsChord: Bool { self == .heartbeat }
+}
+
+extension Set where Element == SoundLayer {
+    /// Saved form, like "chord+heartbeat+beat", in a fixed order.
+    var saved: String { SoundLayer.allCases.filter(contains).map(\.rawValue).joined(separator: "+") }
+
+    init(saved: String) {
+        self = Set(saved.split(separator: "+").compactMap { SoundLayer(rawValue: String($0)) })
+    }
 }
 
 /// Plays the session's background sound through an audio engine that stays running for the
-/// whole session, even when the sound is "None", so the clock, bells and voice keep going
+/// whole session, even with every layer off, so the clock, bells and voice keep going
 /// with the screen locked.
 final class Soundscape {
     private let engine = AVAudioEngine()
@@ -47,9 +63,8 @@ final class Soundscape {
     /// True while the beat plays as binaural beats (headphones), false on the speaker.
     var usesHeadphones: Bool { state.binaural }
 
-    init(choice: SoundChoice, level: Double, beat: Bool = true, inhale: Double = 4, exhale: Double = 6) {
-        state.choice = choice
-        state.beatOn = beat && choice.canHaveBeat
+    init(layers: Set<SoundLayer>, level: Double, inhale: Double = 4, exhale: Double = 6) {
+        state.layers = layers
         state.targetGain = Float(max(0, min(1, level))) * 2.5
         state.inhale = inhale
         state.exhale = exhale
@@ -79,12 +94,8 @@ final class Soundscape {
         try? engine.start()
     }
 
-    /// How far through the sit it is (0 to 1, and 1 past the end bell), for the sound that changes as the sit goes on.
-    func setProgress(_ progress: Double, secondsLeft: Double, elapsed: Double, total: Double) {
-        state.progress = max(0, min(1, progress))
-        state.sitElapsed = elapsed
-        state.sitTotal = total
-        // No bowl in the half minute before the end bell, so the two can't be confused.
+    /// Called every tick: no bowl in the half minute before the end bell, so the two can't be confused.
+    func setTimeLeft(_ secondsLeft: Double) {
         if secondsLeft > 0 && secondsLeft < 30 { state.holdBowls(seconds: 2) }
     }
 
@@ -146,23 +157,12 @@ struct Wander {
 /// The synthesizer's state. The audio thread reads it; the main thread only flips a few
 /// flags, which is safe enough for these values and keeps the audio thread lock-free.
 final class SynthState: @unchecked Sendable {
-    var choice: SoundChoice = .none
-    var beatOn = true
+    var layers: Set<SoundLayer> = SoundLayer.defaults
     var targetGain: Float = 0.9
     var paused = false
     var binaural = false
     var inhale: Double = 4
     var exhale: Double = 6
-    /// How far through the sit it is, 0...1, set from the session, and the same in seconds.
-    var progress: Double = 0
-    var sitElapsed: Double = 0
-    var sitTotal: Double = 1800
-    private var bowlHoldUntil: Double = 0
-
-    func holdBowls(seconds: Double) {
-        bowlHoldUntil = max(bowlHoldUntil, time + seconds)
-        if nextBowl < bowlHoldUntil { nextBowl = bowlHoldUntil + 5 }
-    }
 
     private var sampleRate: Double = 44_100
     private var dt: Double = 1 / 44_100
@@ -170,16 +170,21 @@ final class SynthState: @unchecked Sendable {
     private var time: Double = 0
     private var seed: UInt32 = 22_222
 
+    // Which layers are on, read once per buffer.
+    private var dropsOn = false
+
     // Noise state, per channel.
     private var brown: [Float] = [0, 0]
     private var pink: [[Float]] = [[Float](repeating: 0, count: 7), [Float](repeating: 0, count: 7)]
-    private var low1: [Float] = [0, 0]
-    private var low2: [Float] = [0, 0]
-    private var lowB1: [Float] = [0, 0]
-    private var lowB2: [Float] = [0, 0]
-    private var high: [Float] = [0, 0]
+    private var waveLow1: [Float] = [0, 0]
+    private var waveLow2: [Float] = [0, 0]
+    private var rainHigh: [Float] = [0, 0]
     private var rainLow1: [Float] = [0, 0]
     private var rainLow2: [Float] = [0, 0]
+    private var windLow1: [Float] = [0, 0]
+    private var windLow2: [Float] = [0, 0]
+    private var windHigh1: [Float] = [0, 0]
+    private var windHigh2: [Float] = [0, 0]
 
     // Slow movement.
     private var wavePhase: [Double] = [0, 0.04]
@@ -188,21 +193,37 @@ final class SynthState: @unchecked Sendable {
     private var cutoff: Wander
     private var rainSwell: Wander
 
-    // Pad: chord notes, each with two slightly detuned partials.
-    private var padNotes: [Double] = []
-    private var padPhases: [Double] = []
+    // Chord: four notes, each with two partials. With the heartbeat on they are tuned
+    // 1.2 Hz apart, so the chord pulses about 72 times a minute; off, they match and it holds steady.
+    private let chordNotes: [Double] = [110, 164.8, 220, 277.2]
+    private var chordPhases = [Double](repeating: 0, count: 8)
+    private let humNotes: [Double] = [55, 82.4, 110]
+    private var humPhases = [Double](repeating: 0, count: 3)
 
-    // Layer loudness, measured slowly so each layer sits at its own fixed level.
-    private var bedPower: Float = 1e-4
+    // Each layer held at a fixed loudness, measured over about 20 seconds.
+    private var chordPower: Float = 1e-4
+    private var humPower: Float = 1e-4
+    private var wavePower: Float = 1e-4
     private var rainPower: Float = 1e-4
-    private var padPower: Float = 1e-4
+    private var windPower: Float = 1e-4
 
-    // Rain drops and bowl strikes.
+    // Bowl strikes.
     private struct Voice { var freq: Double; var phase: Double; var amp: Float; var decay: Float; var pan: Float }
-    private var drops: [Voice] = []
     private var bowlPartials: [Voice] = []
-    private var nextBowl: Double = 5
+    private var nextBowl: Double = 20
     private var bowlAge: Double = 0
+    private var bowlHoldUntil: Double = 0
+
+    // A drop landing in a bucket of water.
+    private var nextDrop: Double = .infinity
+    private var lastDrop: Double = -.infinity
+    private var dropAge: Double = 1
+    private var dropBase: Double = 800
+    private var dropAmp: Float = 0
+    private var dropPhase: Double = 0
+    private var dropBodyPhase: (Double, Double) = (0, 0)
+
+    private var beatPhase: (Double, Double) = (0, 0)
 
     init() {
         var s: UInt32 = 1_234_567
@@ -211,22 +232,19 @@ final class SynthState: @unchecked Sendable {
         cutoff = Wander(0, 1, every: 9, seed: &s)
         rainSwell = Wander(0.75, 1, every: 20, seed: &s)
         seed = s
-        drops.reserveCapacity(16)
         bowlPartials.reserveCapacity(4)
     }
 
     func configure(sampleRate: Double) {
         self.sampleRate = sampleRate
         dt = 1 / sampleRate
-        switch choice {
-        case .surf, .journey: padNotes = [110, 164.8, 220, 277.2]
-        case .rain: padNotes = [98, 146.8, 196, 246.9]
-        case .drone: padNotes = [55, 110, 165, 220]
-        case .bowls: padNotes = [130.8, 196, 261.6]
-        default: padNotes = []
-        }
-        padPhases = [Double](repeating: 0, count: padNotes.count * 2)
-        for i in padPhases.indices { padPhases[i] = Double(random()) * .pi * 2 }
+        for i in chordPhases.indices { chordPhases[i] = Double(random()) * .pi * 2 }
+        for i in humPhases.indices { humPhases[i] = Double(random()) * .pi * 2 }
+    }
+
+    func holdBowls(seconds: Double) {
+        bowlHoldUntil = max(bowlHoldUntil, time + seconds)
+        if nextBowl < bowlHoldUntil { nextBowl = bowlHoldUntil + 5 }
     }
 
     // MARK: - Building blocks
@@ -261,95 +279,75 @@ final class SynthState: @unchecked Sendable {
 
     // MARK: - Layers
 
-    private func surfBed(_ c: Int) -> Float {
+    private func wave(_ c: Int) -> Float {
         let x = brownNoise(c) * 0.8 + pinkNoise(c)
         let k = coefficient(1800)
-        low1[c] += k * (x - low1[c]); low2[c] += k * (low1[c] - low2[c])
+        waveLow1[c] += k * (x - waveLow1[c]); waveLow2[c] += k * (waveLow1[c] - waveLow2[c])
         let p = wavePhase[c].truncatingRemainder(dividingBy: 1)
         let swell = Float(pow(0.5 - 0.5 * cos(2 * .pi * p), 1.6))
-        return low2[c] * (0.25 + 0.75 * swell)
+        return waveLow2[c] * (0.25 + 0.75 * swell)
     }
 
-    private func rainBed(_ c: Int) -> Float {
+    private func rain(_ c: Int) -> Float {
         let x = pinkNoise(c)
-        high[c] += coefficient(300) * (x - high[c])
-        let band = x - high[c]
+        rainHigh[c] += coefficient(300) * (x - rainHigh[c])
+        let band = x - rainHigh[c]
         let k = coefficient(2500)
         rainLow1[c] += k * (band - rainLow1[c]); rainLow2[c] += k * (rainLow1[c] - rainLow2[c])
         return rainLow2[c]
     }
 
-    private func bed(_ c: Int) -> Float {
-        switch choice {
-        case .surf:
-            return surfBed(c)
-        case .rain:
-            return rainBed(c)
-        case .drone, .bowls:
-            let x = pinkNoise(c)
-            let kLow = coefficient(500), kHigh = coefficient(1400)
-            low1[c] += kLow * (x - low1[c]); low2[c] += kLow * (low1[c] - low2[c])
-            lowB1[c] += kHigh * (x - lowB1[c]); lowB2[c] += kHigh * (lowB1[c] - lowB2[c])
-            return low2[c] + (lowB2[c] - low2[c]) * cutoffNow
-        case .steady:
-            return brownNoise(c) * 1.6
-        default:
-            return 0
-        }
+    private func wind(_ c: Int, gust: Float, cutoff: Float) -> Float {
+        let x = pinkNoise(c)
+        let kLow = coefficient(500), kHigh = coefficient(1400)
+        windLow1[c] += kLow * (x - windLow1[c]); windLow2[c] += kLow * (windLow1[c] - windLow2[c])
+        windHigh1[c] += kHigh * (x - windHigh1[c]); windHigh2[c] += kHigh * (windHigh1[c] - windHigh2[c])
+        return (windLow2[c] + (windHigh2[c] - windLow2[c]) * cutoff) * gust
     }
 
-    private var cutoffNow: Float = 0.5
-    private var gustNow: Float = 1
-    private var swellNow: Float = 1
-
-    private func padSample() -> (Float, Float) {
-        guard !padNotes.isEmpty else { return (0, 0) }
+    private func chord(heartbeat: Bool) -> (Float, Float) {
         var l: Double = 0, r: Double = 0
-        for (k, f) in padNotes.enumerated() {
+        let detune = heartbeat ? 0.6 : 0
+        for (k, f) in chordNotes.enumerated() {
             let swell = 0.55 + 0.45 * sin(2 * .pi * time / (23 + 7 * Double(k)) + Double(k))
             for j in 0..<2 {
-                let detune = j == 0 ? -0.6 : 0.6
                 let i = k * 2 + j
-                padPhases[i] += 2 * .pi * (f + detune) * dt
-                if padPhases[i] > 2 * .pi { padPhases[i] -= 2 * .pi }
-                let ph = padPhases[i]
+                chordPhases[i] += 2 * .pi * (f + (j == 0 ? -detune : detune)) * dt
+                if chordPhases[i] > 2 * .pi { chordPhases[i] -= 2 * .pi }
+                let ph = chordPhases[i]
                 let s = (sin(ph) + 0.18 * sin(2 * ph)) * swell
                 if j == 0 { l += s * 0.65; r += s * 0.35 } else { l += s * 0.35; r += s * 0.65 }
             }
         }
-        let n = Double(padNotes.count)
-        return (Float(l / n), Float(r / n))
+        return (Float(l / 4), Float(r / 4))
     }
 
-    private func rainDrops() -> (Float, Float) {
-        if random() < Float(9 * dt), drops.count < 8 {
-            drops.append(Voice(freq: Double(1500 + 1700 * random()), phase: 0, amp: 0.02 + 0.05 * random(),
-                               decay: Float(exp(-(60 + 60 * Double(random())) * dt)), pan: 0.15 + 0.7 * random()))
+    private func hum() -> Float {
+        var s: Double = 0
+        for (k, f) in humNotes.enumerated() {
+            humPhases[k] += 2 * .pi * f * dt
+            if humPhases[k] > 2 * .pi { humPhases[k] -= 2 * .pi }
+            s += sin(humPhases[k]) / Double(k + 1)
         }
-        var l: Float = 0, r: Float = 0
-        for i in drops.indices {
-            drops[i].phase += 2 * .pi * drops[i].freq * dt
-            let s = Float(sin(drops[i].phase)) * drops[i].amp
-            l += s * (1 - drops[i].pan); r += s * drops[i].pan
-            drops[i].amp *= drops[i].decay
-        }
-        drops.removeAll { $0.amp < 0.0005 }
-        return (l, r)
+        return Float(s * (0.85 + 0.15 * sin(2 * .pi * time / 31)))
     }
 
     private func bowl() -> (Float, Float) {
         if time >= nextBowl && time >= bowlHoldUntil {
-            // In the journey the bowls sit in the chord's key.
-            let bases: [Double] = choice == .journey ? [220, 277.2, 329.6] : [220, 261.6, 293.7]
-            let base = bases[min(2, Int(random() * 3))]
-            let pan = 0.3 + 0.4 * random()
-            bowlPartials = [
-                Voice(freq: base, phase: 0, amp: 0.05, decay: Float(exp(-0.35 * dt)), pan: pan),
-                Voice(freq: base * 2.76, phase: 0, amp: 0.018, decay: Float(exp(-0.8 * dt)), pan: pan),
-                Voice(freq: base * 5.4, phase: 0, amp: 0.006, decay: Float(exp(-1.6 * dt)), pan: pan),
-            ]
-            nextBowl = time + (choice == .journey ? 30 : 25) + 20 * Double(random())
-            bowlAge = 0
+            // Never let a bowl and a drop land together.
+            if dropsOn && (abs(nextDrop - time) < 3 || time - lastDrop < 3) {
+                nextBowl = time + 3.5
+            } else {
+                let bases: [Double] = [220, 277.2, 329.6]
+                let base = bases[min(2, Int(random() * 3))]
+                let pan = 0.3 + 0.4 * random()
+                bowlPartials = [
+                    Voice(freq: base, phase: 0, amp: 0.03, decay: Float(exp(-0.35 * dt)), pan: pan),
+                    Voice(freq: base * 2.76, phase: 0, amp: 0.009, decay: Float(exp(-0.8 * dt)), pan: pan),
+                ]
+                nextBowl = time + 30 + 20 * Double(random())
+                bowlAge = 0
+            }
         }
         // A bowl swells in over 0.4 s rather than striking, so it never sounds like the app's bell.
         bowlAge += dt
@@ -365,90 +363,9 @@ final class SynthState: @unchecked Sendable {
         return (l, r)
     }
 
-    private var beatPhase: (Double, Double) = (0, 0)
-
-    private func beatSample() -> (Float, Float) {
-        let carrier: Double
-        let beat: Double
-        switch choice {
-        case .drone: carrier = 160; beat = 10
-        case .rain: carrier = 170; beat = 6
-        default: carrier = 180; beat = 6
-        }
-        // About 16 dB under the bed: there if you listen for it, not otherwise.
-        let amplitude: Float = 0.0071
-        if binaural {
-            beatPhase.0 += 2 * .pi * carrier * dt
-            beatPhase.1 += 2 * .pi * (carrier + beat) * dt
-            if beatPhase.0 > 2 * .pi { beatPhase.0 -= 2 * .pi }
-            if beatPhase.1 > 2 * .pi { beatPhase.1 -= 2 * .pi }
-            return (Float(sin(beatPhase.0)) * amplitude, Float(sin(beatPhase.1)) * amplitude)
-        } else {
-            // On a speaker both ears hear the same, so two close tones make the beat in the air.
-            beatPhase.0 += 2 * .pi * (carrier - beat / 2) * dt
-            beatPhase.1 += 2 * .pi * (carrier + beat / 2) * dt
-            if beatPhase.0 > 2 * .pi { beatPhase.0 -= 2 * .pi }
-            if beatPhase.1 > 2 * .pi { beatPhase.1 -= 2 * .pi }
-            let s = Float(sin(beatPhase.0) + sin(beatPhase.1)) * amplitude * 0.5
-            return (s, s)
-        }
-    }
-
-    private func breathPacer() -> Float {
-        let cycle = inhale + exhale
-        let phase = time.truncatingRemainder(dividingBy: cycle)
-        let env = phase < inhale
-            ? 0.5 - 0.5 * cos(.pi * phase / inhale)
-            : 0.5 + 0.5 * cos(.pi * (phase - inhale) / exhale)
-        // A soft, round tone: a low note with a quieter fifth, no bright overtones.
-        let tone = (sin(2 * .pi * 110 * time) + 0.4 * sin(2 * .pi * 165 * time)) / 1.4
-        return Float(tone * env) * 0.03
-    }
-
-    // MARK: - The journey
-
-    struct JourneyWeights { var pad: Float = 0; var rain: Float = 0; var surf: Float = 0; var bowls = false }
-    private var journeyWeights = JourneyWeights()
-
-    /// When each layer comes in, in seconds of a sit `total` seconds long (mirrors tools/sound).
-    static func arcTimes(total: Double) -> (rainIn: Double, rainLength: Double, surfIn: Double, surfLength: Double, bowlsIn: Double) {
-        let rainIn = max(30, 0.05 * total)
-        let rainLength = max(40, 0.08 * total)
-        let surfIn = max(rainIn + rainLength + 30, 0.3 * total)
-        let surfLength = max(60, 0.25 * total)
-        let bowlsIn = max(surfIn + 60, 0.6 * total)
-        return (rainIn, rainLength, surfIn, surfLength, bowlsIn)
-    }
-
-    static func weights(elapsed: Double, total: Double, sinceStart: Double) -> JourneyWeights {
-        let a = arcTimes(total: max(total, 60))
-        func step(_ x: Double, _ from: Double, _ length: Double) -> Double {
-            let y = max(0, min(1, (x - from) / length))
-            return y * y * (3 - 2 * y)
-        }
-        return JourneyWeights(
-            pad: Float(step(sinceStart, 0, 20)),
-            rain: Float(0.55 * step(elapsed, a.rainIn, a.rainLength)),
-            surf: Float(0.6 * step(elapsed, a.surfIn, a.surfLength)),
-            bowls: elapsed >= a.bowlsIn
-        )
-    }
-
-    // A drop landing in a bucket of water: a soft rising plink with a hollow body.
-    private var nextDrop: Double = .infinity
-    private var lastDrop: Double = -.infinity
-    private var dropAge: Double = 1
-    private var dropBase: Double = 800
-    private var dropAmp: Float = 0
-    private var dropPhase: Double = 0
-    private var dropBodyPhase: (Double, Double) = (0, 0)
-
-    private func bucketDrop(rainIsIn: Bool) -> (Float, Float) {
-        if !rainIsIn {
-            nextDrop = .infinity
-        } else if nextDrop == .infinity {
-            nextDrop = time + 2 + 6 * Double(random())
-        }
+    /// A drop landing in a bucket of water: a soft rising plink with a hollow body.
+    private func bucketDrop() -> (Float, Float) {
+        if nextDrop == .infinity { nextDrop = time + 8 + 6 * Double(random()) }
         if time >= nextDrop {
             dropAge = 0
             dropBase = 700 + 250 * Double(random())
@@ -473,9 +390,35 @@ final class SynthState: @unchecked Sendable {
         return (s * 0.4, s * 0.6)
     }
 
-    private func smoothstep(_ x: Double, _ a: Double, _ b: Double) -> Double {
-        let y = max(0, min(1, (x - a) / (b - a)))
-        return y * y * (3 - 2 * y)
+    private func beatSample() -> (Float, Float) {
+        let carrier = 180.0, beat = 6.0
+        // About 12 dB under the chord: there if you listen for it, not otherwise.
+        let amplitude: Float = 0.0071
+        if binaural {
+            beatPhase.0 += 2 * .pi * carrier * dt
+            beatPhase.1 += 2 * .pi * (carrier + beat) * dt
+        } else {
+            // On a speaker both ears hear the same, so two close tones make the beat in the air.
+            beatPhase.0 += 2 * .pi * (carrier - beat / 2) * dt
+            beatPhase.1 += 2 * .pi * (carrier + beat / 2) * dt
+        }
+        if beatPhase.0 > 2 * .pi { beatPhase.0 -= 2 * .pi }
+        if beatPhase.1 > 2 * .pi { beatPhase.1 -= 2 * .pi }
+        if binaural {
+            return (Float(sin(beatPhase.0)) * amplitude, Float(sin(beatPhase.1)) * amplitude)
+        }
+        let s = Float(sin(beatPhase.0) + sin(beatPhase.1)) * amplitude * 0.5
+        return (s, s)
+    }
+
+    private func breathPacer() -> Float {
+        let cycle = inhale + exhale
+        let phase = time.truncatingRemainder(dividingBy: cycle)
+        let env = phase < inhale
+            ? 0.5 - 0.5 * cos(.pi * phase / inhale)
+            : 0.5 + 0.5 * cos(.pi * (phase - inhale) / exhale)
+        let tone = (sin(2 * .pi * 110 * time) + 0.4 * sin(2 * .pi * 165 * time)) / 1.4
+        return Float(tone * env) * 0.03
     }
 
     // MARK: - Render
@@ -487,93 +430,77 @@ final class SynthState: @unchecked Sendable {
             for buffer in buffers { if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) } }
             return
         }
-        let target: Float = (paused || choice == .none) ? 0 : targetGain
+        let chordOn = layers.contains(.chord), heartbeat = layers.contains(.heartbeat)
+        let humOn = layers.contains(.hum), wavesOn = layers.contains(.waves), rainOn = layers.contains(.rain)
+        let windOn = layers.contains(.wind), bowlsOn = layers.contains(.bowls)
+        let breathOn = layers.contains(.breath), beatOn = layers.contains(.beat)
+        dropsOn = layers.contains(.drops)
+        // The heartbeat is a pulse in the chord, so on its own it makes no sound.
+        let anyOn = chordOn || humOn || wavesOn || rainOn || windOn || bowlsOn || breathOn || beatOn || dropsOn
+        let target: Float = (paused || !anyOn) ? 0 : targetGain
         // Fade in over about six seconds and out over about two.
         let rise = Float(dt / 6) * max(targetGain, 0.01)
         let fall = Float(dt / 2) * max(targetGain, 0.01)
-        // Each layer is held at a fixed loudness, measured over about 20 seconds.
         let slow = Float(dt / (time < 8 ? 1 : 20))
-        let bedTarget: Float = choice == .steady ? 0.035 : 0.0316
-        let padTarget: Float = (choice == .drone || choice == .bowls) ? 0.0224 : 0.0141
+        // Noise beds share the room: with more of them on, each is a little quieter.
+        let beds = (wavesOn ? 1 : 0) + (rainOn ? 1 : 0) + (windOn ? 1 : 0)
+        let bedTarget: Float = beds == 0 ? 0 : 0.0316 / Float(beds).squareRoot()
 
-        if choice == .journey { journeyWeights = Self.weights(elapsed: sitElapsed, total: sitTotal, sinceStart: time) }
         for i in 0..<frames {
             if gain < target { gain = min(target, gain + rise) } else if gain > target { gain = max(target, gain - fall) }
             var l: Float = 0
             var r: Float = 0
             if gain > 0 {
-                // Slow movement, updated every sample but changing over seconds.
-                if choice == .surf || choice == .journey {
+                if chordOn {
+                    let (pl, pr) = chord(heartbeat: heartbeat)
+                    chordPower += slow * ((pl * pl + pr * pr) / 2 - chordPower)
+                    let g = 0.02 / max(chordPower, 1e-8).squareRoot()
+                    l += pl * g; r += pr * g
+                }
+                if humOn {
+                    let h = hum()
+                    humPower += slow * (h * h - humPower)
+                    let g = 0.012 / max(humPower, 1e-8).squareRoot()
+                    l += h * g; r += h * g
+                }
+                if wavesOn {
                     let period = Double(wavePeriod.next(dt, &seed))
                     wavePhase[0] += dt / period
                     wavePhase[1] += dt / period
+                    let wl = wave(0), wr = wave(1)
+                    wavePower += slow * ((wl * wl + wr * wr) / 2 - wavePower)
+                    let g = bedTarget / max(wavePower, 1e-8).squareRoot()
+                    l += wl * g; r += wr * g
                 }
-                if choice == .drone || choice == .bowls {
-                    gustNow = gust.next(dt, &seed)
-                    cutoffNow = cutoff.next(dt, &seed)
-                }
-                if choice == .rain || choice == .journey { swellNow = rainSwell.next(dt, &seed) }
-
-                if choice == .breath {
-                    l = breathPacer(); r = l
-                } else if choice == .journey {
-                    // The chord alone, then very light rain with a drop in a bucket every 13 to 20
-                    // seconds, then soft surf, then sparse bowls late in the sit.
-                    let w = journeyWeights
-                    let (pl, pr) = padSample()
-                    padPower += slow * ((pl * pl + pr * pr) / 2 - padPower)
-                    let padGain = 0.02 / max(padPower, 1e-8).squareRoot() * w.pad
-                    l = pl * padGain; r = pr * padGain
-                    let rl = rainBed(0) * swellNow, rr = rainBed(1) * swellNow
+                if rainOn {
+                    let swell = rainSwell.next(dt, &seed)
+                    let rl = rain(0) * swell, rr = rain(1) * swell
                     rainPower += slow * ((rl * rl + rr * rr) / 2 - rainPower)
-                    let rainGain = bedTarget / max(rainPower, 1e-8).squareRoot() * w.rain
-                    l += rl * rainGain; r += rr * rainGain
-                    let sl = surfBed(0), sr = surfBed(1)
-                    bedPower += slow * ((sl * sl + sr * sr) / 2 - bedPower)
-                    let surfGain = bedTarget / max(bedPower, 1e-8).squareRoot() * w.surf
-                    l += sl * surfGain; r += sr * surfGain
-                    let (dl, dr) = bucketDrop(rainIsIn: w.rain > 0.165)
+                    let g = bedTarget * 0.7 / max(rainPower, 1e-8).squareRoot()
+                    l += rl * g; r += rr * g
+                }
+                if windOn {
+                    let gs = gust.next(dt, &seed), cut = cutoff.next(dt, &seed)
+                    let wl = wind(0, gust: gs, cutoff: cut), wr = wind(1, gust: gs, cutoff: cut)
+                    windPower += slow * ((wl * wl + wr * wr) / 2 - windPower)
+                    let g = bedTarget / max(windPower, 1e-8).squareRoot()
+                    l += wl * g; r += wr * g
+                }
+                if dropsOn {
+                    let (dl, dr) = bucketDrop()
                     l += dl; r += dr
-                    if w.bowls {
-                        // Never let a bowl and a drop land together.
-                        if abs(nextBowl - nextDrop) < 3 || time - lastDrop < 3 { nextBowl = max(nextBowl, time + 3.5) }
-                        let (bl, br) = bowl()
-                        l += bl * 0.6; r += br * 0.6
-                    } else {
-                        nextBowl = max(nextBowl, time + 5)
-                    }
-                    if beatOn {
-                        let (tl, tr) = beatSample()
-                        l += tl; r += tr
-                    }
-                } else {
-                    var bl = bed(0), br = bed(1)
-                    if choice == .drone || choice == .bowls { bl *= gustNow; br *= gustNow }
-                    if choice == .rain { bl *= swellNow; br *= swellNow }
-                    bedPower += slow * ((bl * bl + br * br) / 2 - bedPower)
-                    let bedGain = bedTarget / max(bedPower, 1e-8).squareRoot()
-                    l = bl * bedGain
-                    r = br * bedGain
-
-                    if !padNotes.isEmpty {
-                        let (pl, pr) = padSample()
-                        padPower += slow * ((pl * pl + pr * pr) / 2 - padPower)
-                        let padGain = padTarget / max(padPower, 1e-8).squareRoot()
-                        l += pl * padGain
-                        r += pr * padGain
-                    }
-                    if choice == .rain {
-                        let (dl, dr) = rainDrops()
-                        l += dl * 0.5; r += dr * 0.5
-                    }
-                    if choice == .bowls {
-                        let (wl, wr) = bowl()
-                        l += wl; r += wr
-                    }
-                    if beatOn && choice.canHaveBeat {
-                        let (tl, tr) = beatSample()
-                        l += tl; r += tr
-                    }
+                }
+                if bowlsOn {
+                    let (bl, br) = bowl()
+                    l += bl; r += br
+                }
+                if breathOn {
+                    let b = breathPacer()
+                    l += b; r += b
+                }
+                if beatOn {
+                    let (tl, tr) = beatSample()
+                    l += tl; r += tr
                 }
             }
             left[i] = max(-0.9, min(0.9, l * gain))

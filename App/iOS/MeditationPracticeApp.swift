@@ -110,6 +110,9 @@ enum Prefs {
     static let lyingDown = "lyingDown"
     static let pathAllOpen = "pathAllOpen"
     static let beat = "beatOn"
+    /// The background sound's layers, like "chord+heartbeat+beat". A new key, so older single
+    /// sound choices are left behind and everyone starts on the new default.
+    static let soundLayers = "soundLayers"
 }
 
 enum GuideVoice {

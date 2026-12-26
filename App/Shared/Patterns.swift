@@ -74,7 +74,13 @@ struct PracticePatterns {
             ("evenings", r.filter { hour($0) >= 17 }),
         ])
         compare("Position", [("lying down", r.filter(\.lyingDown)), ("sitting", r.filter { !$0.lyingDown })])
-        compare("Sound", Dictionary(grouping: r, by: \.sound).map { (Self.soundName($0.key), $0.value) })
+        // Each background sound on its own: sits with it on against sits with it off.
+        let layered = r.filter { Self.isLayered($0.sound) }
+        for (id, name) in Self.layerNames {
+            let with = layered.filter { Self.layers($0.sound).contains(id) }
+            let without = layered.filter { !Self.layers($0.sound).contains(id) }
+            compare(name.prefix(1).uppercased() + name.dropFirst(), [("on", with), ("off", without)])
+        }
         compare("Guidance", Dictionary(grouping: r.filter { !$0.guidance.isEmpty }, by: \.guidance)
             .map { (Self.guidanceName($0.key), $0.value) })
         let lengths = r.map(\.minutes).sorted()
@@ -108,6 +114,21 @@ struct PracticePatterns {
 
     static func soundName(_ raw: String) -> String {
         SoundChoiceName.label(raw)
+    }
+
+    /// The background sound layers, as saved with each sit (like "chord+heartbeat+beat").
+    static let layerNames: [(String, String)] = [
+        ("chord", "chord"), ("heartbeat", "heartbeat pulse"), ("beat", "6 Hz beat"), ("waves", "waves"),
+        ("rain", "light rain"), ("drops", "drops in a bucket"), ("bowls", "bowls"), ("wind", "wind"),
+        ("hum", "low hum"), ("breath", "breath pacer"),
+    ]
+
+    static func layers(_ saved: String) -> Set<String> { Set(saved.split(separator: "+").map(String.init)) }
+
+    /// Sits saved since sounds became separate layers (older sits stored one sound name).
+    static func isLayered(_ saved: String) -> Bool {
+        let known = Set(layerNames.map(\.0))
+        return !saved.isEmpty && layers(saved).isSubset(of: known)
     }
 
     static func guidanceName(_ raw: String) -> String {

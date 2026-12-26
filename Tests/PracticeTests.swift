@@ -366,4 +366,26 @@ final class PracticeTests: XCTestCase {
             XCTAssertTrue(end.bowls)
         }
     }
+
+    func testPatternsCompareEachSoundLayer() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var patterns = PracticePatterns(sits: [
+            sit(7, rating: 4, sound: "chord+heartbeat+beat"), sit(8, rating: 4, sound: "chord+heartbeat+beat"),
+            sit(9, rating: 5, sound: "chord+heartbeat+beat"),
+            sit(10, rating: 2, sound: "chord+heartbeat+beat+drops"), sit(11, rating: 3, sound: "chord+heartbeat+beat+drops"),
+            sit(7, rating: 4, sound: "surf"),
+        ])
+        patterns.calendar = calendar
+        let drops = patterns.findings.first { $0.topic == "Drops in a bucket" }
+        XCTAssertEqual(drops?.better, "off")
+        XCTAssertEqual(drops?.betterCount, 3)
+        XCTAssertEqual(drops?.otherCount, 2, "Older single-sound sits are left out of layer comparisons")
+    }
+
+    func testSoundLayersSaveAndLoad() {
+        XCTAssertEqual(SoundLayer.defaults.saved, "chord+heartbeat+beat")
+        XCTAssertEqual(Set<SoundLayer>(saved: "beat+chord+nonsense"), [.chord, .beat])
+        XCTAssertTrue(Set<SoundLayer>(saved: "journey").isEmpty, "An older single sound choice isn't carried over")
+    }
 }
