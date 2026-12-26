@@ -125,4 +125,35 @@ final class PracticeTests: XCTestCase {
         // An unknown saved voice falls back to the first recorded voice, or the phone.
         XCTAssertEqual(VoicePlayer.resolve("not-a-voice"), VoicePlayer.installedVoices.first?.id)
     }
+
+    func testOpenSitLastsTheChosenTime() {
+        for guidance in Guidance.allCases {
+            for minutes in [5, 20, 30, 60, 90, 120] {
+                let sit = PracticeLibrary.openSit(minutes: minutes, guidance: guidance)
+                XCTAssertEqual(sit.totalSeconds, Double(minutes * 60), accuracy: 0.01, "\(guidance) \(minutes) min")
+                XCTAssertTrue(sit.openEnded)
+                XCTAssertTrue(sit.steps.allSatisfy { $0.seconds > 0 })
+                for clip in sit.steps.flatMap(\.clips) + sit.endClips {
+                    XCTAssertNotNil(VoiceLines.text[clip], "No script line for clip \(clip)")
+                }
+            }
+        }
+    }
+
+    func testOpenSitGuidanceLevels() {
+        let full = PracticeLibrary.openSit(minutes: 60, guidance: .full)
+        let light = PracticeLibrary.openSit(minutes: 60, guidance: .light)
+        let silent = PracticeLibrary.openSit(minutes: 60, guidance: .silent)
+        // Full voice speaks roughly every five minutes.
+        XCTAssertGreaterThanOrEqual(full.steps.filter { !$0.clips.isEmpty }.count, 12)
+        XCTAssertTrue(full.allowsCoaching)
+        // Light voice speaks only to settle at the start, then to ground at the end.
+        XCTAssertEqual(light.steps.flatMap(\.clips), ["intro_settle"])
+        XCTAssertEqual(light.endClips, ["close_sink"])
+        XCTAssertFalse(light.allowsCoaching)
+        // Silent has no voice at all, and a bell every 15 minutes.
+        XCTAssertTrue(silent.steps.allSatisfy { $0.clips.isEmpty && $0.cue.isEmpty })
+        XCTAssertTrue(silent.endClips.isEmpty)
+        XCTAssertEqual(silent.steps.filter(\.bell).count, 4)
+    }
 }

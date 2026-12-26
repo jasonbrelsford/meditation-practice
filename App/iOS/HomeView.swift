@@ -18,6 +18,15 @@ struct HomeView: View {
                         )
                     }
                     NavigationLink {
+                        PracticeSetupView(kind: .openSit)
+                    } label: {
+                        PracticeRow(
+                            title: "Open Sit",
+                            subtitle: "Sit up to two hours, with full, light or no voice, and keep going after.",
+                            symbol: "timer"
+                        )
+                    }
+                    NavigationLink {
                         PracticeSetupView(kind: .standingRoot)
                     } label: {
                         PracticeRow(

@@ -33,12 +33,18 @@ struct Step: Identifiable, Hashable {
 
 /// A whole guided practice.
 struct Practice: Identifiable, Hashable {
-    enum Kind: String, Codable { case smallCirculation, standingRoot }
+    enum Kind: String, Codable { case smallCirculation, standingRoot, openSit }
 
     var kind: Kind
     var title: String
     var subtitle: String
     var steps: [Step]
+    /// When the set time is up, ring the bell and let the person keep sitting until they finish.
+    var openEnded: Bool = false
+    /// Played when the set time is up, in an open-ended practice.
+    var endClips: [String] = []
+    /// Whether coaching lines may be spoken. Off for quiet sits.
+    var allowsCoaching = true
 
     var id: String { kind.rawValue }
     var totalSeconds: Double { steps.reduce(0) { $0 + $1.seconds } }
@@ -72,6 +78,28 @@ enum PointNaming: String, CaseIterable, Codable, Identifiable {
         case .traditional: return ["name_\(point.rawValue)"]
         case .plain: return ["plain_\(point.rawValue)"]
         case .both: return ["name_\(point.rawValue)", "plain_\(point.rawValue)"]
+        }
+    }
+}
+
+/// How much the guide speaks during an open sit.
+enum Guidance: String, CaseIterable, Codable, Identifiable {
+    case full, light, silent
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .full: return "Full voice"
+        case .light: return "Light voice"
+        case .silent: return "Silent with bells"
+        }
+    }
+
+    var note: String {
+        switch self {
+        case .full: return "Settling at the start, a short reminder every five minutes, grounding at the end."
+        case .light: return "A few words to settle at the start and to ground at the end. Silence between."
+        case .silent: return "No voice. A soft bell at the start, every 15 minutes, and at the end."
         }
     }
 }

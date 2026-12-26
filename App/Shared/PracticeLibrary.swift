@@ -187,6 +187,69 @@ enum PracticeLibrary {
         )
     }
 
+    // MARK: - Open sit
+
+    /// A quiet sit of a set length, guided as much or as little as the person likes.
+    /// When the time is up the bell rings and they can keep sitting for as long as they want.
+    static func openSit(minutes: Int = 30, guidance: Guidance = .light) -> Practice {
+        let total = Double(max(5, min(minutes, 180)) * 60)
+        var steps: [Step] = []
+        let sitDetail = "Sit tall and easy. Let the breath be low and slow. When the mind wanders, come back to the belly."
+
+        func spoken(_ clips: [String]) -> String {
+            clips.compactMap { VoiceLines.text[$0] }.joined(separator: " ")
+        }
+
+        func addSits(_ seconds: Double, chunk: Double, clips: (Int) -> [String], bell: Bool) {
+            var left = seconds
+            var n = 0
+            while left > 0.5 {
+                let length = left < chunk * 1.5 ? left : chunk
+                steps.append(Step(phase: .rest, title: "Sit", cue: spoken(clips(n)),
+                                  detail: sitDetail, seconds: length, bell: bell && n > 0, clips: clips(n)))
+                left -= length
+                n += 1
+            }
+        }
+
+        switch guidance {
+        case .full:
+            steps.append(Step(phase: .settle, title: "Settle", cue: spoken(["intro_settle"]),
+                              detail: "Feet flat. Spine tall but easy. Shoulders heavy.", seconds: 40, bell: true,
+                              clips: ["intro_settle"]))
+            steps.append(Step(phase: .settle, title: "Breathe into the belly", cue: spoken(["intro_belly"]),
+                              detail: "In for 4, out for 6. The belly moves, the chest stays quiet.", seconds: 60,
+                              pace: .settling, clips: ["intro_belly"]))
+            let reminders = ["close_rest", "coach_still_1", "coach_breath_2", "coach_heart_1",
+                             "coach_head_2", "coach_still_2", "coach_breath_1", "coach_heart_2"]
+            addSits(total - 100, chunk: 300, clips: { [reminders[$0 % reminders.count]] }, bell: false)
+        case .light:
+            steps.append(Step(phase: .settle, title: "Settle", cue: spoken(["intro_settle"]),
+                              detail: "Feet flat. Spine tall but easy. Shoulders heavy.", seconds: 40, bell: true,
+                              clips: ["intro_settle"]))
+            addSits(total - 40, chunk: total, clips: { _ in [] }, bell: false)
+        case .silent:
+            steps.append(Step(phase: .rest, title: "Sit", cue: "", detail: sitDetail,
+                              seconds: min(900, total), bell: true))
+            if total > 900 {
+                addSits(total - 900, chunk: 900, clips: { _ in [] }, bell: true)
+                // The first of these chunks follows the opening bell 15 minutes on, so it rings too.
+                if let i = steps.indices.dropFirst().first { steps[i].bell = true }
+            }
+        }
+
+        var practice = Practice(
+            kind: .openSit,
+            title: "Open Sit",
+            subtitle: "Sit for as long as you choose, then keep going if you want to.",
+            steps: steps
+        )
+        practice.openEnded = true
+        practice.endClips = guidance == .silent ? [] : ["close_sink"]
+        practice.allowsCoaching = guidance == .full
+        return practice
+    }
+
     // MARK: - Closing
 
     /// Every practice ends the same way: gather at the lower belly, sink to the soles, rest.
