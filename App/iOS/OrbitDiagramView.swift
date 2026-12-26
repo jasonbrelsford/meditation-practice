@@ -143,7 +143,7 @@ struct OrbitDiagramView: View {
             let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
             path.addCurve(to: p2, control1: c1, control2: c2)
         }
-        if closed { path.closeSubpath() }
+        path.closeSubpath()
         return path
     }
 }
