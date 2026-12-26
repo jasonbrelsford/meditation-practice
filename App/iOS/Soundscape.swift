@@ -119,6 +119,12 @@ final class Soundscape {
 
     func setLevel(_ level: Double) { state.targetGain = Float(max(0, min(1, level))) * 2.5 }
 
+    /// How much the breath swell takes off at the bottom of the breath, 0 to 0.6 (0.37 is about 4 dB).
+    func setSwellDepth(_ depth: Double) { state.swellDepth = Float(max(0, min(0.6, depth))) }
+
+    /// A soft two-note tone to say a voice command was heard: rising for yes, falling for undo.
+    func chime(rising: Bool) { state.chimeRising = rising; state.chimeRequests &+= 1 }
+
     func setTimeLeft(_ secondsLeft: Double) {
         if secondsLeft > 0 && secondsLeft < 30 { state.holdBowls(seconds: 2) }
     }
@@ -212,6 +218,12 @@ final class SynthState: @unchecked Sendable {
     var lockRate: Double = 6
     var lockShare: Double = 0.4
     var lockPhase: Double = 0
+
+    var swellDepth: Float = 0.37
+    var chimeRequests: UInt32 = 0
+    var chimeRising = true
+    private var chimesPlayed: UInt32 = 0
+    private var chimeAge: Double = 1
 
     private var breathPhase: Double = 0
     private var detune: Double = 0.6
@@ -514,7 +526,6 @@ final class SynthState: @unchecked Sendable {
             breathPhase = (breathPhase + error * 0.03 + 1).truncatingRemainder(dividingBy: 1)
         }
         // The swell takes about 4 dB off at the bottom of the breath.
-        let swellDepth: Float = 0.37
         dropsOn = bits & (1 << Self.iDrops) != 0
         let target: Float = (paused || bits == 0) ? 0 : targetGain
         // Fade in over about six seconds and out over about two.
@@ -523,7 +534,21 @@ final class SynthState: @unchecked Sendable {
         let layerStep = Float(dt / 3)
         let slow = Float(dt / (time < 8 ? 1 : 20))
 
+        if chimeRequests != chimesPlayed { chimesPlayed = chimeRequests; chimeAge = 0 }
+        let chimeUp = chimeRising
         for i in 0..<frames {
+            // The confirmation tone plays even with every sound off or the level low.
+            if chimeAge < 0.7 {
+                let first = chimeAge < 0.25
+                let f = chimeUp == first ? 523.25 : 659.25
+                let t = first ? chimeAge : chimeAge - 0.25
+                let env = (1 - exp(-t / 0.01)) * exp(-t / 0.12)
+                let c = Float(sin(2 * .pi * f * chimeAge) * env) * 0.05
+                left[i] = c; right[i] = c
+                chimeAge += dt
+            } else {
+                left[i] = 0; right[i] = 0
+            }
             if gain < target { gain = min(target, gain + rise) } else if gain > target { gain = max(target, gain - fall) }
             for k in fade.indices where fade[k] != want[k] {
                 fade[k] = want[k] > fade[k] ? min(want[k], fade[k] + layerStep) : max(want[k], fade[k] - layerStep)
@@ -598,8 +623,8 @@ final class SynthState: @unchecked Sendable {
                     l += tl * fade[Self.iBeat]; r += tr * fade[Self.iBeat]
                 }
             }
-            left[i] = max(-0.9, min(0.9, l * gain))
-            right[i] = max(-0.9, min(0.9, r * gain))
+            left[i] = max(-0.9, min(0.9, left[i] + l * gain))
+            right[i] = max(-0.9, min(0.9, right[i] + r * gain))
             time += dt
             breathPhase += dt * breathRate / 60
             if breathPhase >= 1 { breathPhase -= 1 }

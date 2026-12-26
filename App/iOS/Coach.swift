@@ -17,6 +17,8 @@ struct Coach {
     var easeAfter: TimeInterval = 600
     /// Resting heart rate from this person's past sits (their usual end-of-sit rate), if known.
     var restingHeartRate: Double?
+    /// Kinds of line this person said they didn't want ("I don't want that"), kept across sits.
+    var muted: Set<String> = []
 
     private var lastCue: Date = .distantPast
     private var started: Date?
@@ -31,6 +33,7 @@ struct Coach {
     struct Line: Equatable {
         var clip: String
         var text: String
+        var kind: String = ""
     }
 
     struct Reading {
@@ -86,7 +89,7 @@ struct Coach {
         }
 
         for (key, hold) in [("heart", 120.0), ("breath", 90.0)] {
-            guard let s = since[key], now.timeIntervalSince(s) >= hold else { continue }
+            guard !muted.contains(key), let s = since[key], now.timeIntervalSince(s) >= hold else { continue }
             if let next = nextAllowed[key], now < next { continue }
             let count = used[key, default: 0]
             used[key] = count + 1
@@ -95,7 +98,7 @@ struct Coach {
             lastCue = now
             let options = Self.lines[key]!
             let n = count % options.count
-            return Line(clip: "coach_\(key)_\(n + 1)", text: options[n])
+            return Line(clip: "coach_\(key)_\(n + 1)", text: options[n], kind: key)
         }
         return nil
     }

@@ -38,6 +38,9 @@ final class SessionRecord {
     /// The Deepening path stage (0 for other practices) and the time that was set, for opening the next stage.
     var pathStage: Int = 0
     var setSeconds: Double = 0
+    /// Battery at the start and end of the sit, 0 to 1, so you can see what listening costs.
+    var batteryStart: Double?
+    var batteryEnd: Double?
 
     /// What pattern-finding uses from this sit.
     var features: SitFeatures {
@@ -71,8 +74,12 @@ final class SessionRecord {
         sound: String = "",
         lyingDown: Bool = false,
         pathStage: Int = 0,
-        setSeconds: Double = 0
+        setSeconds: Double = 0,
+        batteryStart: Double? = nil,
+        batteryEnd: Double? = nil
     ) {
+        self.batteryStart = batteryStart
+        self.batteryEnd = batteryEnd
         self.date = date
         self.practiceTitle = practiceTitle
         self.seconds = seconds
@@ -108,6 +115,10 @@ enum Prefs {
     static let sitMinutes = "sitMinutes"
     /// A new key since "Full voice" became "Only when needed", so everyone starts on it.
     static let guidance = "guidanceV2"
+    /// Voice commands during a sit; off until turned on, since they need the microphone.
+    static let voiceCommands = "voiceCommands"
+    /// What was said about changes ("I like that", "I don't want that"), as JSON.
+    static let voiceFeedback = "voiceFeedback"
     static let sound = "sound"
     static let soundLevel = "soundLevel"
     static let lyingDown = "lyingDown"
