@@ -8,7 +8,7 @@ enum SoundChoice: String, CaseIterable, Codable, Identifiable {
     var label: String {
         switch self {
         case .none: return "None"
-        case .journey: return "Surf, then rain and bowls"
+        case .journey: return "Chord, rain, surf and bowls"
         case .surf: return "Surf and pad"
         case .rain: return "Soft rain"
         case .drone: return "Warm drone"
@@ -21,7 +21,7 @@ enum SoundChoice: String, CaseIterable, Codable, Identifiable {
     var note: String {
         switch self {
         case .none: return "Silence."
-        case .journey: return "Starts as slow surf with a gentle chord. Soft rain drifts in, then a faint singing bowl now and then, and it settles for the last stretch. It follows the length of your sit."
+        case .journey: return "Starts with a soft chord on its own. Very light rain comes in, with a drop landing in a bucket every so often, then gentle surf, and late in the sit a faint singing bowl now and then. It follows the length of your sit."
         case .surf: return "Slow waves with a gentle chord underneath."
         case .rain: return "Light rain with scattered drops and a soft chord."
         case .drone: return "Soft wind with a warm, low hum."
@@ -80,8 +80,10 @@ final class Soundscape {
     }
 
     /// How far through the sit it is (0 to 1, and 1 past the end bell), for the sound that changes as the sit goes on.
-    func setProgress(_ progress: Double, secondsLeft: Double) {
+    func setProgress(_ progress: Double, secondsLeft: Double, elapsed: Double, total: Double) {
         state.progress = max(0, min(1, progress))
+        state.sitElapsed = elapsed
+        state.sitTotal = total
         // No bowl in the half minute before the end bell, so the two can't be confused.
         if secondsLeft > 0 && secondsLeft < 30 { state.holdBowls(seconds: 2) }
     }
@@ -151,8 +153,10 @@ final class SynthState: @unchecked Sendable {
     var binaural = false
     var inhale: Double = 4
     var exhale: Double = 6
-    /// How far through the sit it is, 0...1, set from the session.
+    /// How far through the sit it is, 0...1, set from the session, and the same in seconds.
     var progress: Double = 0
+    var sitElapsed: Double = 0
+    var sitTotal: Double = 1800
     private var bowlHoldUntil: Double = 0
 
     func holdBowls(seconds: Double) {
@@ -401,6 +405,74 @@ final class SynthState: @unchecked Sendable {
         return Float(tone * env) * 0.03
     }
 
+    // MARK: - The journey
+
+    struct JourneyWeights { var pad: Float = 0; var rain: Float = 0; var surf: Float = 0; var bowls = false }
+    private var journeyWeights = JourneyWeights()
+
+    /// When each layer comes in, in seconds of a sit `total` seconds long (mirrors tools/sound).
+    static func arcTimes(total: Double) -> (rainIn: Double, rainLength: Double, surfIn: Double, surfLength: Double, bowlsIn: Double) {
+        let rainIn = max(30, 0.05 * total)
+        let rainLength = max(40, 0.08 * total)
+        let surfIn = max(rainIn + rainLength + 30, 0.3 * total)
+        let surfLength = max(60, 0.25 * total)
+        let bowlsIn = max(surfIn + 60, 0.6 * total)
+        return (rainIn, rainLength, surfIn, surfLength, bowlsIn)
+    }
+
+    static func weights(elapsed: Double, total: Double, sinceStart: Double) -> JourneyWeights {
+        let a = arcTimes(total: max(total, 60))
+        func step(_ x: Double, _ from: Double, _ length: Double) -> Double {
+            let y = max(0, min(1, (x - from) / length))
+            return y * y * (3 - 2 * y)
+        }
+        return JourneyWeights(
+            pad: Float(step(sinceStart, 0, 20)),
+            rain: Float(0.55 * step(elapsed, a.rainIn, a.rainLength)),
+            surf: Float(0.6 * step(elapsed, a.surfIn, a.surfLength)),
+            bowls: elapsed >= a.bowlsIn
+        )
+    }
+
+    // A drop landing in a bucket of water: a soft rising plink with a hollow body.
+    private var nextDrop: Double = .infinity
+    private var lastDrop: Double = -.infinity
+    private var dropAge: Double = 1
+    private var dropBase: Double = 800
+    private var dropAmp: Float = 0
+    private var dropPhase: Double = 0
+    private var dropBodyPhase: (Double, Double) = (0, 0)
+
+    private func bucketDrop(rainIsIn: Bool) -> (Float, Float) {
+        if !rainIsIn {
+            nextDrop = .infinity
+        } else if nextDrop == .infinity {
+            nextDrop = time + 2 + 6 * Double(random())
+        }
+        if time >= nextDrop {
+            dropAge = 0
+            dropBase = 700 + 250 * Double(random())
+            dropAmp = 0.035 + 0.02 * random()
+            dropPhase = 0
+            dropBodyPhase = (0, 0)
+            lastDrop = time
+            nextDrop = time + 13 + 7 * Double(random())
+        }
+        guard dropAge < 0.6 else { return (0, 0) }
+        let t = dropAge
+        dropAge += dt
+        let freq = dropBase * (1 + 0.45 * (1 - exp(-t / 0.012)))
+        dropPhase += 2 * .pi * freq * dt
+        dropBodyPhase.0 += 2 * .pi * dropBase * 0.42 * dt
+        dropBodyPhase.1 += 2 * .pi * dropBase * 1.27 * dt
+        let plink = sin(dropPhase) * exp(-t / 0.05)
+        let body = 0.35 * sin(dropBodyPhase.0) * exp(-t / 0.22) + 0.2 * sin(dropBodyPhase.1) * exp(-t / 0.12)
+        let attack = 1 - exp(-t / 0.002)
+        let s = Float((plink + body) * attack) * dropAmp
+        // One bucket, in one place: a little to the right.
+        return (s * 0.4, s * 0.6)
+    }
+
     private func smoothstep(_ x: Double, _ a: Double, _ b: Double) -> Double {
         let y = max(0, min(1, (x - a) / (b - a)))
         return y * y * (3 - 2 * y)
@@ -424,6 +496,7 @@ final class SynthState: @unchecked Sendable {
         let bedTarget: Float = choice == .steady ? 0.035 : 0.0316
         let padTarget: Float = (choice == .drone || choice == .bowls) ? 0.0224 : 0.0141
 
+        if choice == .journey { journeyWeights = Self.weights(elapsed: sitElapsed, total: sitTotal, sinceStart: time) }
         for i in 0..<frames {
             if gain < target { gain = min(target, gain + rise) } else if gain > target { gain = max(target, gain - fall) }
             var l: Float = 0
@@ -444,33 +517,30 @@ final class SynthState: @unchecked Sendable {
                 if choice == .breath {
                     l = breathPacer(); r = l
                 } else if choice == .journey {
-                    // Surf alone, then rain drifts in (equal-power, so overall loudness stays level),
-                    // then sparse bowls, settling for the last stretch and past the end bell.
-                    let rainWeight = Float(0.75 * smoothstep(progress, 0.2, 0.5))
-                    let surfWeight = (1 - rainWeight * rainWeight).squareRoot()
-                    let sl = surfBed(0), sr = surfBed(1)
-                    bedPower += slow * ((sl * sl + sr * sr) / 2 - bedPower)
-                    let surfGain = bedTarget / max(bedPower, 1e-8).squareRoot() * surfWeight
-                    let rl = rainBed(0) * swellNow, rr = rainBed(1) * swellNow
-                    rainPower += slow * ((rl * rl + rr * rr) / 2 - rainPower)
-                    let rainGain = bedTarget / max(rainPower, 1e-8).squareRoot() * rainWeight
-                    l = sl * surfGain + rl * rainGain
-                    r = sr * surfGain + rr * rainGain
+                    // The chord alone, then very light rain with a drop in a bucket every 13 to 20
+                    // seconds, then soft surf, then sparse bowls late in the sit.
+                    let w = journeyWeights
                     let (pl, pr) = padSample()
                     padPower += slow * ((pl * pl + pr * pr) / 2 - padPower)
-                    let padGain = padTarget / max(padPower, 1e-8).squareRoot()
-                    l += pl * padGain; r += pr * padGain
-                    if rainWeight > 0.01 {
-                        let (dl, dr) = rainDrops()
-                        l += dl * 0.5 * rainWeight; r += dr * 0.5 * rainWeight
-                    }
-                    let bowlWeight = Float(smoothstep(progress, 0.45, 0.65))
-                    if bowlWeight > 0 {
-                        let (wl, wr) = bowl()
-                        l += wl * 0.6 * bowlWeight; r += wr * 0.6 * bowlWeight
+                    let padGain = 0.02 / max(padPower, 1e-8).squareRoot() * w.pad
+                    l = pl * padGain; r = pr * padGain
+                    let rl = rainBed(0) * swellNow, rr = rainBed(1) * swellNow
+                    rainPower += slow * ((rl * rl + rr * rr) / 2 - rainPower)
+                    let rainGain = bedTarget / max(rainPower, 1e-8).squareRoot() * w.rain
+                    l += rl * rainGain; r += rr * rainGain
+                    let sl = surfBed(0), sr = surfBed(1)
+                    bedPower += slow * ((sl * sl + sr * sr) / 2 - bedPower)
+                    let surfGain = bedTarget / max(bedPower, 1e-8).squareRoot() * w.surf
+                    l += sl * surfGain; r += sr * surfGain
+                    let (dl, dr) = bucketDrop(rainIsIn: w.rain > 0.165)
+                    l += dl; r += dr
+                    if w.bowls {
+                        // Never let a bowl and a drop land together.
+                        if abs(nextBowl - nextDrop) < 3 || time - lastDrop < 3 { nextBowl = max(nextBowl, time + 3.5) }
+                        let (bl, br) = bowl()
+                        l += bl * 0.6; r += br * 0.6
                     } else {
-                        // Don't let a bowl start the moment they're allowed in.
-                        nextBowl = max(nextBowl, time + 10)
+                        nextBowl = max(nextBowl, time + 5)
                     }
                     if beatOn {
                         let (tl, tr) = beatSample()
@@ -511,6 +581,9 @@ final class SynthState: @unchecked Sendable {
             time += dt
         }
         // Keep the clock small in very long sessions so phases stay precise.
-        if time > 7200 { time -= 3600; nextBowl -= 3600 }
+        if time > 7200 {
+            time -= 3600; nextBowl -= 3600; bowlHoldUntil -= 3600; lastDrop -= 3600
+            if nextDrop.isFinite { nextDrop -= 3600 }
+        }
     }
 }
