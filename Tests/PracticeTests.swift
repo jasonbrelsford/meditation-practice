@@ -117,4 +117,12 @@ final class PracticeTests: XCTestCase {
         XCTAssertEqual(line?.clip, "coach_still_1")
         XCTAssertEqual(line.map { VoiceLines.text[$0.clip] }, line?.text)
     }
+
+    @MainActor
+    func testPhoneVoiceIsAlwaysAChoice() {
+        XCTAssertNil(VoicePlayer.resolve(GuideVoice.phone))
+        XCTAssertEqual(Set(VoiceLines.voices.map(\.id)).count, VoiceLines.voices.count, "Voice ids must be unique")
+        // An unknown saved voice falls back to the first recorded voice, or the phone.
+        XCTAssertEqual(VoicePlayer.resolve("not-a-voice"), VoicePlayer.installedVoices.first?.id)
+    }
 }

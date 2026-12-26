@@ -1,0 +1,25 @@
+# Records the guide's voice clips with Workers AI, a few each day inside the free share,
+# and serves the finished clips so they can be added to the app. See tools/voice/README.md.
+name = "orbit-voices"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "orbit-voices"
+database_id = "53f646a7-1897-452f-a0ff-798428ab0b41"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+# Neurons this worker may spend per UTC day. The account gets 10,000 free a day,
+# shared with every other Worker, so this leaves room for the rest.
+DAILY_NEURON_CAP = "5000"
+MODEL = "@cf/deepgram/aura-2-en"
+# Aura 2 costs 2,727.27 neurons per 1,000 characters (Workers AI pricing page).
+NEURONS_PER_CHAR = "2.72728"

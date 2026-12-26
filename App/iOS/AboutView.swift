@@ -22,6 +22,10 @@ struct AboutView: View {
                 Text("None of these can tell where your attention is, or what you feel. The app coaches the body, and leaves the meditation to you.")
             }
 
+            Section("Voices") {
+                Text("The guide voices are computer-generated speech, made with Deepgram Aura voices on Cloudflare Workers AI. You can switch to your phone's own voice in session setup.")
+            }
+
             Section("Go gently") {
                 Text("Relax rather than push. If you feel pressure in the head, dizziness, a racing heart or agitation, stop, open your eyes, and bring your attention down to your belly and the soles of your feet. Walk around if it helps.")
                 Text("This app is for wellness and practice. It isn't medical advice and doesn't diagnose or treat anything. If you have a heart condition, a history of seizures or mental health concerns, check with your doctor, and consider learning from a teacher in person.")
