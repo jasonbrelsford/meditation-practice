@@ -10,3 +10,6 @@ build/
 *.m4a
 *.wav
 *.aiff
+
+# Python caches from the figure and voice tools
+__pycache__/
