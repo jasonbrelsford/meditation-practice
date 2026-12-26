@@ -142,6 +142,7 @@ final class SessionPlayer {
         }
         stepElapsed += dt
         totalElapsed += dt
+        soundscape.setProgress(totalElapsed / max(practice.totalSeconds, 1), secondsLeft: remaining)
         if stepElapsed >= step.seconds {
             moveTo(stepIndex + 1)
         }
@@ -169,6 +170,8 @@ final class SessionPlayer {
     /// The set time is up: ring the bell, say the closing words, and keep sitting.
     private func beginOvertime() {
         totalElapsed = practice.totalSeconds
+        soundscape.setProgress(1, secondsLeft: 0)
+        soundscape.holdBowls(seconds: 25)
         stepElapsed = step.seconds
         isOvertime = true
         // The end bell rings even with bells off for the session's steps: it is how the person knows the time is up.
@@ -190,6 +193,7 @@ final class SessionPlayer {
 
     private func announce() {
         if bellOn && step.bell {
+            soundscape.holdBowls(seconds: 20)
             bell.ring()
         }
         if step.focus != nil {

@@ -165,3 +165,41 @@ if __name__ == "__main__":
     for name in RECIPES:
         write_m4a(f"{out}/{name}.m4a", make(name, seconds))
         print("wrote", name)
+
+
+def smooth(x, a, b):
+    y = np.clip((x - a) / (b - a), 0, 1)
+    return y * y * (3 - 2 * y)
+
+
+def journey(seconds):
+    """The default arc: surf and pad alone, rain drifting in, then sparse bowls, then a settled mix.
+
+    In the app the arc follows the sit's own length; here it is squeezed into `seconds`.
+    """
+    n = int(seconds * SR); t = np.arange(n) / SR; p = t / seconds
+    s = norm_rms(surf(n, t), -30)
+    r = norm_rms(rain(n, t), -30)
+    w_rain = 0.75 * smooth(p, 0.2, 0.5)
+    w_surf = np.sqrt(1 - w_rain ** 2)
+    mix = s * w_surf[:, None] + r * w_rain[:, None]
+    mix += norm_rms(pad(n, t, [110.0, 164.8, 220.0, 277.2]), -37)
+    # Bowls in the pad's key, swelling in softly so they never sound like the struck end bell.
+    bowls = np.zeros((n, 2)); at = int(0.45 * n)
+    while at < n - int(4 * SR):
+        base = rng.choice([220.0, 277.2, 329.6]); length = min(n - at, int(14 * SR)); tt = np.arange(length) / SR
+        tone = (np.sin(2 * np.pi * base * tt) * np.exp(-tt * 0.35)
+                + 0.3 * np.sin(2 * np.pi * base * 2.76 * tt) * np.exp(-tt * 0.8)) * np.minimum(1, tt / 0.4) * 0.05
+        pan = rng.uniform(0.3, 0.7)
+        bowls[at:at + length, 0] += tone * (1 - pan); bowls[at:at + length, 1] += tone * pan
+        at += int(rng.uniform(30, 50) * SR)
+    mix += bowls * (10 ** (-30 / 20) / 0.05) * 0.9 * smooth(p, 0.45, 0.65)[:, None]
+    mix += norm_rms(beat(n, t, 180.0, 6.0, 1.0), -46)
+    for c in range(2):
+        mix[:, c] = lp(hp(mix[:, c], 70), 6000, 1)
+    mix = norm_rms(mix, -28)
+    fade = int(6 * SR); ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
+    mix[:fade] *= ramp[:, None]; mix[-fade:] *= ramp[::-1, None]
+    peak = np.max(np.abs(mix))
+    if peak > 0.89: mix *= 0.89 / peak
+    return mix
