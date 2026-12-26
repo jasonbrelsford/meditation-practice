@@ -6,18 +6,7 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXBuildFile section */
-		A7C3E1F0B2D4469A8E5F0C11 /* MeditationPracticeWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 4DF7E970981D96C98C1C1173 /* MeditationPracticeWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-/* End PBXBuildFile section */
-
 /* Begin PBXContainerItemProxy section */
-		A7C3E1F0B2D4469A8E5F0C13 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 8B6423669BBB5114B2A02D0A;
-			proxyType = 1;
-			remoteGlobalIDString = 67351A6B5C06AA9747580E75;
-			remoteInfo = MeditationPractice_Watch;
-		};
 		2DE0936AF1C9F946DE6EDDFF /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 8B6423669BBB5114B2A02D0A;
@@ -26,20 +15,6 @@
 			remoteInfo = MeditationPractice_iOS;
 		};
 /* End PBXContainerItemProxy section */
-
-/* Begin PBXCopyFilesBuildPhase section */
-		A7C3E1F0B2D4469A8E5F0C12 /* Embed Watch Content */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
-			dstSubfolderSpec = 16;
-			files = (
-				A7C3E1F0B2D4469A8E5F0C11 /* MeditationPracticeWatch.app in Embed Watch Content */,
-			);
-			name = "Embed Watch Content";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		2E1D72CF01BE2CDB96E9B8ED /* MeditationPractice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MeditationPractice.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -134,12 +109,10 @@
 				8B36B93EEA5CD75D7E67BDCF,
 				2F0F1C92D711F4AC514A7EBC,
 				2C26689CEC7F2E1A212B50FF,
-				A7C3E1F0B2D4469A8E5F0C12 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				A7C3E1F0B2D4469A8E5F0C14 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				D3BB6C1DCF1D82A242C5683C,
@@ -294,11 +267,6 @@
 			isa = PBXTargetDependency;
 			target = BE58647817800FD5BD053288;
 			targetProxy = 2DE0936AF1C9F946DE6EDDFF;
-		};
-		A7C3E1F0B2D4469A8E5F0C14 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 67351A6B5C06AA9747580E75 /* MeditationPractice_Watch */;
-			targetProxy = A7C3E1F0B2D4469A8E5F0C13 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 

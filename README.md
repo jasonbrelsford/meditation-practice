@@ -19,7 +19,7 @@ The bell is synthesized. The guide's voice plays recorded clips from `App/iOS/Vo
 - Open `MeditationPractice.xcodeproj`. Folders under `App/Shared`, `App/iOS`, `App/Watch` and `Tests` are synced, so new Swift files join their targets on their own.
 - Team: Brelsford Software LLC (`LMW3S3LWP4`). Bundle ID `com.brelsfordsoftware.meditationpractice`, Watch app `.watchkitapp`.
 - Builds run on **Xcode Cloud only**. No GitHub Actions macOS runners.
-- The Watch app is embedded in the iPhone app (Embed Watch Content), so every TestFlight build carries both. Xcode Cloud sets one build number for both; the version comes from the project, so they match.
+- The Watch target builds on its own scheme for now. It gets embedded in the iPhone app after the first iPhone build is green on TestFlight.
 
 ## Docs
 
