@@ -12,12 +12,15 @@ final class WristSensor: NSObject {
     private(set) var heartRate: Double?
     private(set) var stillness: Double?
     private(set) var errorMessage: String?
+    /// Breathing estimated from the wrist's tiny tilts, when the hand rests on the belly or lap.
+    private(set) var breathsPerMinute: Double?
 
     @ObservationIgnored private let store = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
     @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
     @ObservationIgnored private let motion = CMMotionManager()
     @ObservationIgnored private var meter = StillnessMeter()
+    @ObservationIgnored private var breath = BellyBreathTracker()
     @ObservationIgnored private var sendTimer: Timer?
 
     override init() {
@@ -75,7 +78,8 @@ final class WristSensor: NSObject {
             isRunning = true
             errorMessage = nil
             startMotion()
-            sendTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            breath = BellyBreathTracker()
+            sendTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.send() }
             }
         } catch {
@@ -91,8 +95,12 @@ final class WristSensor: NSObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let a = data.userAcceleration
-                self.meter.add(acceleration: (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot(), at: data.timestamp)
+                let magnitude = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
+                self.meter.add(acceleration: magnitude, at: data.timestamp)
                 self.stillness = self.meter.score
+                let g = data.gravity
+                self.breath.add(gravity: (g.x, g.y, g.z), acceleration: magnitude, at: data.timestamp)
+                self.breathsPerMinute = self.breath.breathsPerMinute(now: data.timestamp)
             }
         }
     }
@@ -102,6 +110,9 @@ final class WristSensor: NSObject {
         var message: [String: Any] = [WatchKeys.state: isRunning ? "running" : "stopped"]
         if let heartRate { message[WatchKeys.heartRate] = heartRate }
         if let stillness { message[WatchKeys.stillness] = stillness }
+        if let breathsPerMinute { message[WatchKeys.breathRate] = breathsPerMinute }
+        message[WatchKeys.breaths] = breath.totalBreaths
+        message[WatchKeys.breathMoves] = breath.moves
         WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: nil)
     }
 

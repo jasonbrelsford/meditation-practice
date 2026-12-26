@@ -78,6 +78,9 @@ enum WatchKeys {
     static let heartRate = "hr"
     static let stillness = "still"
     static let state = "state"
+    static let breathRate = "br"
+    static let breaths = "breaths"
+    static let breathMoves = "breathMoves"
 }
 
 /// Follows breathing from a phone lying on the belly.
@@ -207,5 +210,63 @@ struct BellyBreathTracker {
         let gaps = zip(recent.dropFirst(), recent).map { $0 - $1 }.sorted()
         let median = gaps[gaps.count / 2]
         return median > 0 ? 60 / median : nil
+    }
+}
+
+/// Estimates breathing rate from the loudness of breath sounds near the microphone.
+///
+/// It keeps the last minute of loudness (about 20 readings a second) and looks for the
+/// repeat time that best matches the loudness with itself (autocorrelation). Breathing in
+/// and out can both make sound, so the rate it finds may be twice the breathing rate; the
+/// breathing test checks this against the person's own count. The sound itself is never kept.
+struct SoundBreathTracker {
+    static let rate: Double = 20
+    private(set) var levels: [Double] = []
+    private var mutedUntil = -Double.infinity
+    private var lastTime: Double?
+
+    /// How sure the last estimate was, 0...1.
+    private(set) var confidence: Double = 0
+
+    init() {}
+
+    /// Ignore sound until `time`, for example while the app's own bell rings.
+    mutating func mute(until time: Double) { mutedUntil = time }
+
+    /// Add one loudness reading, in decibels.
+    mutating func add(level: Double, at time: Double) {
+        lastTime = time
+        let value = time < mutedUntil ? (levels.last ?? level) : level
+        levels.append(value)
+        let keep = Int(Self.rate * 60)
+        if levels.count > keep { levels.removeFirst(levels.count - keep) }
+    }
+
+    /// Breath sounds per minute, once there are at least 40 seconds to go on.
+    mutating func soundsPerMinute() -> Double? {
+        let n = levels.count
+        guard n >= Int(Self.rate * 40) else { return nil }
+        let mean = levels.reduce(0, +) / Double(n)
+        let y = levels.map { $0 - mean }
+        let energy = y.reduce(0) { $0 + $1 * $1 }
+        guard energy > 1e-9 else { confidence = 0; return nil }
+        let low = Int(1.5 * Self.rate)
+        let high = min(Int(15 * Self.rate), Int(Double(n) * 0.6))
+        guard high > low + 2 else { return nil }
+        var ac = [Double](repeating: 0, count: high + 2)
+        for lag in low...(high + 1) where lag < n {
+            var sum = 0.0
+            for i in 0..<(n - lag) { sum += y[i] * y[i + lag] }
+            ac[lag] = sum / energy
+        }
+        let best = ac[low...high].max() ?? 0
+        confidence = max(0, best)
+        guard best >= 0.3 else { return nil }
+        // The shortest repeat that is nearly as strong as the best one.
+        for lag in (low + 1)..<high where ac[lag] >= ac[lag - 1] && ac[lag] >= ac[lag + 1] && ac[lag] >= 0.85 * best {
+            return 60 * Self.rate / Double(lag)
+        }
+        guard let lag = (low...high).max(by: { ac[$0] < ac[$1] }) else { return nil }
+        return 60 * Self.rate / Double(lag)
     }
 }

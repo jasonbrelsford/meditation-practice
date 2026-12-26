@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Also set as a build setting; repeated here so the export answer is in the plist for certain. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- Keeps a session's clock, bell, guide voice and sound running with the screen locked. -->
 	<key>UIBackgroundModes</key>
 	<array>
