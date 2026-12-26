@@ -46,8 +46,13 @@ final class BodySensor {
     @ObservationIgnored private var breathRates: [Double] = []
     @ObservationIgnored private var lastBreathRecord: Double = 0
 
-    init(placement: Placement) {
+    /// Whether to follow breathing from the phone's tilt. On by default only on the belly,
+    /// where it works best; the breathing test turns it on for the lap and pocket too.
+    let tracksBreath: Bool
+
+    init(placement: Placement, tracksBreath: Bool? = nil) {
         self.placement = placement
+        self.tracksBreath = tracksBreath ?? (placement == .belly)
         // Standing sways more than sitting, so allow more movement before calling it restless.
         if placement == .pocket { meter.restlessRMS = 0.05 }
     }
@@ -92,7 +97,7 @@ final class BodySensor {
             if score > 0.7 { stillSamples += 1 }
         }
 
-        guard placement == .belly else { return }
+        guard tracksBreath else { return }
         // The belly rising and falling rocks the phone very slightly.
         let g = motion.gravity
         belly.add(gravity: (g.x, g.y, g.z), acceleration: magnitude, at: t)
@@ -160,6 +165,10 @@ final class HeadSensor {
 final class WatchLink: NSObject, WCSessionDelegate {
     private(set) var heartRate: Double?
     private(set) var wristStillness: Double?
+    /// Breathing the Watch estimates from the wrist, and its running count of breaths.
+    private(set) var wristBreathsPerMinute: Double?
+    private(set) var wristBreaths: Int?
+    private(set) var wristMoves: Int?
     private(set) var lastUpdate: Date?
 
     /// Watch data counts as live for 20 seconds after it arrives.
@@ -185,9 +194,15 @@ final class WatchLink: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         let hr = message[WatchKeys.heartRate] as? Double
         let still = message[WatchKeys.stillness] as? Double
+        let breathRate = message[WatchKeys.breathRate] as? Double
+        let breaths = message[WatchKeys.breaths] as? Int
+        let moves = message[WatchKeys.breathMoves] as? Int
         Task { @MainActor in
             if let hr { self.heartRate = hr }
             if let still { self.wristStillness = still }
+            self.wristBreathsPerMinute = breathRate
+            if let breaths { self.wristBreaths = breaths }
+            if let moves { self.wristMoves = moves }
             self.lastUpdate = .now
         }
     }

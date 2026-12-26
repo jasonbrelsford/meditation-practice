@@ -30,6 +30,11 @@ struct WatchHomeView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                if let bpm = sensor.breathsPerMinute {
+                    Text(String(format: "Breathing %.0f a minute", bpm))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Button(role: .destructive) {
                     sensor.stop()
                 } label: {

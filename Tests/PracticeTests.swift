@@ -252,4 +252,42 @@ final class PracticeTests: XCTestCase {
         // All sits rated the same: nothing to report.
         XCTAssertTrue(patterns.findings.isEmpty)
     }
+
+    /// Loudness of breath sounds: an in-breath and an out-breath per cycle, in decibels.
+    private func soundTrack(rate: Double, inhale: Double, exhale: Double, seconds: Double = 60) -> SoundBreathTracker {
+        var tracker = SoundBreathTracker()
+        var phase = 0.0
+        var t = 0.0
+        let period = 60 / rate
+        while t < seconds {
+            phase += (1 / SoundBreathTracker.rate) / period
+            let p = phase.truncatingRemainder(dividingBy: 1)
+            var amplitude = 0.0
+            if p < 0.35 { amplitude = inhale * sin(.pi * p / 0.35) }
+            else if p > 0.42 && p < 0.85 { amplitude = exhale * sin(.pi * (p - 0.42) / 0.43) }
+            let noise = 0.05 * Double.random(in: 0.7...1.3)
+            tracker.add(level: 10 * log10(amplitude * amplitude + noise * noise), at: t)
+            t += 1 / SoundBreathTracker.rate
+        }
+        return tracker
+    }
+
+    func testBreathSoundsGiveTheRate() {
+        for rate in [4.0, 6.0, 12.0, 20.0] {
+            var tracker = soundTrack(rate: rate, inhale: 0.5, exhale: 1)
+            XCTAssertEqual(tracker.soundsPerMinute() ?? 0, rate, accuracy: rate * 0.08, "\(rate) a minute")
+        }
+    }
+
+    func testEqualInAndOutSoundsCountTwicePerBreath() {
+        // When the in- and out-breath sound the same, the tracker hears two sounds a breath;
+        // the breathing test learns this from the person's own count.
+        var tracker = soundTrack(rate: 6, inhale: 1, exhale: 1)
+        XCTAssertEqual(tracker.soundsPerMinute() ?? 0, 12, accuracy: 1)
+    }
+
+    func testBreathSoundsNeedFortySeconds() {
+        var tracker = soundTrack(rate: 6, inhale: 0.5, exhale: 1, seconds: 30)
+        XCTAssertNil(tracker.soundsPerMinute())
+    }
 }
