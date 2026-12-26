@@ -155,8 +155,9 @@ struct RecordingPlayerView: View {
                 previous: focus?.previous,
                 progress: min(1, (focus?.since ?? 0) / 4)
             )
-            .frame(maxHeight: 340)
-            .padding(.horizontal, 40)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 8)
+            .layoutPriority(1)
 
             if let current = focus?.current {
                 Text(current.name).font(.title2.weight(.semibold))
@@ -225,8 +226,8 @@ struct RecordingPlayerView: View {
             if let loadError {
                 Text(loadError).foregroundStyle(.red).font(.footnote)
             }
-            Spacer(minLength: 0)
         }
+        .padding(.bottom)
         .navigationTitle(audioURL.deletingPathExtension().lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)

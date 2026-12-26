@@ -37,8 +37,9 @@ struct SessionView: View {
                 progress: player.stepProgress,
                 naming: naming
             )
-            .frame(maxHeight: 360)
-            .padding(.horizontal, 40)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 8)
+            .layoutPriority(1)
 
             VStack(spacing: 8) {
                 Text(player.step.title)
@@ -57,7 +58,6 @@ struct SessionView: View {
             .padding(.horizontal)
             .animation(.easeInOut(duration: 0.4), value: player.stepIndex)
 
-            Spacer(minLength: 0)
             SensorStrip(body_: body_, head: head, watch: watch, coachLine: lastCoachLine)
             controls
         }
@@ -151,8 +151,8 @@ struct SessionView: View {
             heartRate: watch.isLive ? watch.heartRate : nil
         )
         if let line = coach.evaluate(reading) {
-            lastCoachLine = line
-            player.say(line)
+            lastCoachLine = line.text
+            player.say(clip: line.clip)
         }
     }
 

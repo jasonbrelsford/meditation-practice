@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A side view of the loop of points, facing left: front of the body on the left, back on the right.
-/// The ball glides from the last point to the current one.
+/// A side view of a standing figure (facing left) with the loop of points.
+/// The ball glides from the last point to the current one. Layout comes from `DiagramLayout`,
+/// which keeps every label clear of the dots, the loop and the other labels.
 struct OrbitDiagramView: View {
     var focus: FocusPoint?
     var previous: FocusPoint?
@@ -10,110 +11,102 @@ struct OrbitDiagramView: View {
     var showLabels = true
     var naming: PointNaming = .traditional
 
+    /// Follows the reader's text size, within what the diagram can hold.
+    @ScaledMetric(relativeTo: .caption) private var labelSize: CGFloat = 12
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         GeometryReader { geo in
-            let size = geo.size
-            ZStack {
-                Canvas { context, canvasSize in
-                    drawFigure(in: &context, size: canvasSize)
-                    drawLoop(in: &context, size: canvasSize)
-                    drawPoints(in: &context, size: canvasSize)
+            let layout = DiagramLayout(size: geo.size, fontSize: min(labelSize, 18), naming: naming)
+            ZStack(alignment: .topLeading) {
+                Canvas { context, _ in
+                    drawFigure(in: &context, layout: layout)
+                    drawLoop(in: &context, layout: layout)
+                    drawPoints(in: &context, layout: layout)
                 }
-                if let ballPoint = ballPosition(in: size) {
+                if let ball = ballPosition(layout) {
                     Circle()
                         .fill(RadialGradient(
                             colors: [.white, Color.accentColor, Color.accentColor.opacity(0)],
                             center: .center,
                             startRadius: 1,
-                            endRadius: 18
+                            endRadius: DiagramLayout.ballRadius
                         ))
-                        .frame(width: 36, height: 36)
-                        .position(ballPoint)
+                        .frame(width: DiagramLayout.ballRadius * 2, height: DiagramLayout.ballRadius * 2)
+                        .position(ball)
                         .animation(.linear(duration: SessionPlayer.tick), value: progress)
                 }
                 if showLabels {
-                    ForEach(FocusPoint.allCases) { point in
-                        label(for: point, in: size)
+                    ForEach(layout.labels, id: \.point) { label in
+                        Text(label.text)
+                            .font(.system(size: layout.fontSize, weight: label.point == focus ? .bold : .regular))
+                            .foregroundStyle(label.point == focus ? .primary : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .frame(width: label.rect.width, height: label.rect.height,
+                                   alignment: label.side == .left ? .trailing : .leading)
+                            .position(x: label.rect.midX, y: label.rect.midY)
                     }
                 }
             }
         }
-        .aspectRatio(0.62, contentMode: .fit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(focus.map { "Attention at \($0.name), \($0.plainName)" } ?? "Diagram of the points")
     }
 
     // MARK: Drawing
 
-    private func point(_ p: FocusPoint, _ size: CGSize) -> CGPoint {
-        let pos = p.diagramPosition
-        return CGPoint(x: pos.x * size.width, y: pos.y * size.height)
+    private func path(_ commands: [BodyFigure.PathCommand], _ layout: DiagramLayout) -> Path {
+        var path = Path()
+        for command in commands {
+            switch command {
+            case let .move(x, y):
+                path.move(to: layout.convert(x, y))
+            case let .line(x, y):
+                path.addLine(to: layout.convert(x, y))
+            case let .curve(x1, y1, x2, y2, x, y):
+                path.addCurve(to: layout.convert(x, y), control1: layout.convert(x1, y1), control2: layout.convert(x2, y2))
+            }
+        }
+        path.closeSubpath()
+        return path
     }
 
-    private func drawFigure(in context: inout GraphicsContext, size: CGSize) {
-        // A soft head and torso, only to suggest a seated body. Not anatomical.
-        let head = CGRect(x: size.width * 0.27, y: size.height * 0.03, width: size.width * 0.50, height: size.height * 0.22)
-        var body = Path()
-        body.move(to: CGPoint(x: size.width * 0.32, y: size.height * 0.26))
-        body.addCurve(
-            to: CGPoint(x: size.width * 0.30, y: size.height * 0.86),
-            control1: CGPoint(x: size.width * 0.10, y: size.height * 0.40),
-            control2: CGPoint(x: size.width * 0.12, y: size.height * 0.80)
-        )
-        body.addLine(to: CGPoint(x: size.width * 0.72, y: size.height * 0.86))
-        body.addCurve(
-            to: CGPoint(x: size.width * 0.70, y: size.height * 0.26),
-            control1: CGPoint(x: size.width * 0.92, y: size.height * 0.70),
-            control2: CGPoint(x: size.width * 0.92, y: size.height * 0.36)
-        )
-        body.closeSubpath()
-        let shade = GraphicsContext.Shading.color(.secondary.opacity(0.10))
-        context.fill(Path(ellipseIn: head), with: shade)
-        context.fill(body, with: shade)
-
-        var ground = Path()
-        ground.move(to: CGPoint(x: size.width * 0.2, y: size.height * 0.995))
-        ground.addLine(to: CGPoint(x: size.width * 0.8, y: size.height * 0.995))
-        context.stroke(ground, with: .color(.secondary.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+    private func drawFigure(in context: inout GraphicsContext, layout: DiagramLayout) {
+        let dark = colorScheme == .dark
+        let fill = GraphicsContext.Shading.color(dark ? Color.white.opacity(0.13) : Color.black.opacity(0.08))
+        let edge = GraphicsContext.Shading.color(dark ? Color.white.opacity(0.32) : Color.black.opacity(0.24))
+        let body = path(BodyFigure.body, layout)
+        context.fill(body, with: fill)
+        context.stroke(body, with: edge, lineWidth: 1)
+        let arm = path(BodyFigure.arm, layout)
+        context.fill(arm, with: .color(dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)))
+        context.stroke(arm, with: edge, lineWidth: 1)
     }
 
-    private func drawLoop(in context: inout GraphicsContext, size: CGSize) {
-        let pts = FocusPoint.orbit.map { point($0, size) }
-        let path = Self.closedSpline(through: pts)
-        context.stroke(path, with: .color(.accentColor.opacity(0.35)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+    private func drawLoop(in context: inout GraphicsContext, layout: DiagramLayout) {
+        let path = Self.closedSpline(through: layout.loopPoints)
+        context.stroke(path, with: .color(Color.accentColor.opacity(0.45)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
     }
 
-    private func drawPoints(in context: inout GraphicsContext, size: CGSize) {
+    private func drawPoints(in context: inout GraphicsContext, layout: DiagramLayout) {
         for p in FocusPoint.allCases {
-            let c = point(p, size)
+            let c = layout.position(of: p)
             let active = p == focus
-            let r: CGFloat = active ? 9 : 5
+            let r = active ? DiagramLayout.activeDotRadius : DiagramLayout.dotRadius
             let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
             let color: Color = p.isOnOrbit ? .accentColor : .orange
-            context.fill(Path(ellipseIn: rect), with: .color(active ? color : color.opacity(0.6)))
+            context.fill(Path(ellipseIn: rect), with: .color(active ? color : color.opacity(0.75)))
         }
-    }
-
-    private func label(for p: FocusPoint, in size: CGSize) -> some View {
-        let c = point(p, size)
-        let text = naming == .plain ? p.plainName : p.name
-        let alignLeft = p.side == .back
-        let offset: CGFloat = alignLeft ? 58 : -58
-        let yNudge: CGFloat = p == .baihui ? -2 : (p == .yongquan ? -14 : 0)
-        return Text(text)
-            .font(.caption2.weight(p == focus ? .bold : .regular))
-            .foregroundStyle(p == focus ? .primary : .secondary)
-            .frame(width: 104, alignment: alignLeft ? .leading : .trailing)
-            .position(x: p.side == .center ? c.x + 60 : c.x + offset, y: c.y + yNudge)
     }
 
     // MARK: Ball
 
-    private func ballPosition(in size: CGSize) -> CGPoint? {
+    private func ballPosition(_ layout: DiagramLayout) -> CGPoint? {
         guard let focus else { return nil }
-        let end = point(focus, size)
+        let end = layout.position(of: focus)
         guard let previous, previous != focus else { return end }
-        let start = point(previous, size)
+        let start = layout.position(of: previous)
         // Arrive during the first 30% of the step, easing in like a ball sliding into place.
         let raw = min(1, progress / 0.3)
         let t = 1 - pow(1 - raw, 3)
@@ -142,5 +135,6 @@ struct OrbitDiagramView: View {
 
 #Preview {
     OrbitDiagramView(focus: .mingmen, previous: .weilu, progress: 0.15)
+        .frame(height: 480)
         .padding()
 }

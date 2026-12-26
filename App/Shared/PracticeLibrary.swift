@@ -20,14 +20,16 @@ enum PracticeLibrary {
             cue: "Welcome. Sit near the front of your seat with your feet flat, or stand with your knees soft. Let your shoulders drop, and let your hands rest.",
             detail: "Feet flat. Spine tall but easy. Shoulders heavy. Eyes open or closed, whichever is easier.",
             seconds: 40,
-            bell: true
+            bell: true,
+            clips: ["intro_settle"]
         ))
         steps.append(Step(
             phase: .settle,
             title: "Tongue to the palate",
             cue: "Rest the tip of your tongue lightly on the roof of your mouth, just behind the front teeth. Keep it there for the whole practice.",
             detail: "Tongue tip resting just behind the upper teeth. This joins the front and back of the loop.",
-            seconds: 20
+            seconds: 20,
+            clips: ["intro_tongue"]
         ))
         steps.append(Step(
             phase: .settle,
@@ -35,7 +37,8 @@ enum PracticeLibrary {
             cue: "Let the breath move the belly, not the chest. Breathe in for four, and out for six. Each out-breath settles downward, like sand sinking in still water.",
             detail: "In for 4, out for 6. The belly moves, the chest stays quiet.",
             seconds: 60,
-            pace: .settling
+            pace: .settling,
+            clips: ["intro_belly"]
         ))
         steps.append(Step(
             phase: .settle,
@@ -44,7 +47,8 @@ enum PracticeLibrary {
             detail: "Laogong, the center of the palms, rests over Xia Dantian. Notice warmth, weight, the breath under your hands.",
             seconds: 40,
             focus: .xiaDantian,
-            pace: .settling
+            pace: .settling,
+            clips: ["intro_palms"]
         ))
         steps.append(Step(
             phase: .orbit,
@@ -52,7 +56,8 @@ enum PracticeLibrary {
             cue: "Now picture a small ball of light, like a ping-pong ball, resting in your lower belly. As each point is called, let the ball slide along to it. Don't push it. If you lose track, just start again from the last point you heard.",
             detail: "Picture a light ball at the lower belly. It slides to each point as it's named. Lost track? Start from the last point called.",
             seconds: 25,
-            focus: .xiaDantian
+            focus: .xiaDantian,
+            clips: ["intro_ball"]
         ))
 
         let perPoint = pace.secondsPerPoint
@@ -61,11 +66,14 @@ enum PracticeLibrary {
                 let firstRound = round == 1
                 let spoken = naming.spoken(point)
                 var cue = spoken
+                var clips = naming.clips(point)
                 if firstRound {
                     cue = "\(spoken). \(point.location)"
+                    clips.append("where_\(point.rawValue)")
                 }
                 if index == 0 && round > 1 {
                     cue = "\(spoken). Round \(round)."
+                    if round <= 20 { clips.append("round_\(round)") }
                 }
                 steps.append(Step(
                     phase: .orbit,
@@ -73,7 +81,8 @@ enum PracticeLibrary {
                     cue: cue,
                     detail: "\(point.plainName). \(point.location)",
                     seconds: firstRound ? max(perPoint, 12) : perPoint,
-                    focus: point
+                    focus: point,
+                    clips: clips
                 ))
             }
         }
@@ -98,14 +107,16 @@ enum PracticeLibrary {
             cue: "Stand with your feet shoulder-width apart, toes forward. Unlock your knees and let them bend a little, as if you were about to sit on a high stool.",
             detail: "Feet shoulder-width. Knees soft and slightly bent. Weight even between both feet.",
             seconds: 30,
-            bell: true
+            bell: true,
+            clips: ["stand_stance"]
         ))
         steps.append(Step(
             phase: .settle,
             title: "Embrace the tree",
             cue: "Raise your arms to chest height in a loose circle, as if hugging a large tree. Let the elbows hang. Let the shoulders drop away from the ears.",
             detail: "Arms in a loose circle at chest height. Elbows heavy. Fingers apart. Shoulders down.",
-            seconds: 30
+            seconds: 30,
+            clips: ["stand_tree"]
         ))
         steps.append(Step(
             phase: .root,
@@ -114,7 +125,8 @@ enum PracticeLibrary {
             detail: "Yongquan, behind the ball of each foot. Let the weight pour down into it.",
             seconds: 45,
             focus: .yongquan,
-            pace: .sinking
+            pace: .sinking,
+            clips: ["stand_soles"]
         ))
         steps.append(Step(
             phase: .root,
@@ -123,7 +135,8 @@ enum PracticeLibrary {
             detail: "In for 4, out for 8. Every exhale drops the weight a little more.",
             seconds: 60,
             focus: .xiaDantian,
-            pace: .sinking
+            pace: .sinking,
+            clips: ["stand_sink"]
         ))
         steps.append(Step(
             phase: .root,
@@ -132,7 +145,8 @@ enum PracticeLibrary {
             detail: "Weilu hangs heavy. Lower back long. If you're forcing anything, let it go.",
             seconds: 45,
             focus: .weilu,
-            pace: .sinking
+            pace: .sinking,
+            clips: ["stand_tailbone"]
         ))
 
         // 210 s of setup before, 150 s of lowering the arms and closing after.
@@ -144,14 +158,15 @@ enum PracticeLibrary {
             "Nothing to do. Just stand, and let the ground hold you.",
         ]
         let chunk = holdSeconds / Double(reminders.count)
-        for reminder in reminders {
+        for (n, reminder) in reminders.enumerated() {
             steps.append(Step(
                 phase: .root,
                 title: "Stand",
                 cue: reminder,
                 detail: "Stay. Breathe low and slow. Weight in the soles.",
                 seconds: chunk,
-                focus: .yongquan
+                focus: .yongquan,
+                clips: ["stand_r\(n + 1)"]
             ))
         }
         steps.append(Step(
@@ -160,7 +175,8 @@ enum PracticeLibrary {
             cue: "Slowly lower your arms and rest your palms over your lower belly.",
             detail: "Palms over Xia Dantian.",
             seconds: 30,
-            focus: .laogong
+            focus: .laogong,
+            clips: ["stand_lower"]
         ))
         steps.append(contentsOf: closing(naming: naming, includeGather: false))
         return Practice(
@@ -185,7 +201,8 @@ enum PracticeLibrary {
                 seconds: 45,
                 focus: .xiaDantian,
                 pace: .sinking,
-                bell: true
+                bell: true,
+                clips: ["close_gather"]
             ))
         }
         steps.append(Step(
@@ -195,14 +212,16 @@ enum PracticeLibrary {
             detail: "Down through the legs to Yongquan. Feel the floor under you.",
             seconds: 40,
             focus: .yongquan,
-            pace: .sinking
+            pace: .sinking,
+            clips: ["close_sink"]
         ))
         steps.append(Step(
             phase: .rest,
             title: "Rest",
             cue: "Rest here. Nothing to do.",
             detail: "Just sit, or stand. Let whatever comes come and go.",
-            seconds: 60
+            seconds: 60,
+            clips: ["close_rest"]
         ))
         steps.append(Step(
             phase: .close,
@@ -210,7 +229,8 @@ enum PracticeLibrary {
             cue: "To finish, rub your palms together until they're warm, and gently wash your face with them. Take your time getting up.",
             detail: "Rub the palms warm. Wash the face with them. Move slowly.",
             seconds: 20,
-            bell: true
+            bell: true,
+            clips: ["close_finish"]
         ))
         return steps
     }

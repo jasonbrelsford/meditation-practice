@@ -2,7 +2,7 @@ import AVFoundation
 import Observation
 import UIKit
 
-/// Runs a guided practice: moves through the steps on a clock, speaks the cues and rings the bell.
+/// Runs a guided practice: moves through the steps on a clock, plays the voice and rings the bell.
 @MainActor
 @Observable
 final class SessionPlayer {
@@ -20,10 +20,9 @@ final class SessionPlayer {
     private(set) var previousFocus: FocusPoint?
 
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private let speech = AVSpeechSynthesizer()
+    @ObservationIgnored private let voice = VoicePlayer()
     @ObservationIgnored private let bell = Bell()
     @ObservationIgnored private let haptics = UIImpactFeedbackGenerator(style: .soft)
-    @ObservationIgnored private lazy var voice: AVSpeechSynthesisVoice? = Self.bestVoice()
 
     static let tick: Double = 0.1
 
@@ -67,9 +66,9 @@ final class SessionPlayer {
     func togglePause() {
         isPaused.toggle()
         if isPaused {
-            speech.pauseSpeaking(at: .word)
+            voice.pause()
         } else {
-            speech.continueSpeaking()
+            voice.resume()
         }
     }
 
@@ -90,17 +89,18 @@ final class SessionPlayer {
     func stop() {
         timer?.invalidate()
         timer = nil
-        speech.stopSpeaking(at: .immediate)
+        voice.stop()
         bell.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    /// Speak an extra line (a coaching cue) without moving the session on.
-    func say(_ text: String) {
+    /// Play an extra line (a coaching cue) without moving the session on.
+    /// It is skipped if the guide is already talking.
+    func say(clip: String) {
         guard voiceOn, !isPaused, !isFinished else { return }
-        if speech.isSpeaking { return }
-        speak(text)
+        if voice.isPlaying { return }
+        voice.play([clip])
     }
 
     private func advanceClock() {
@@ -142,18 +142,132 @@ final class SessionPlayer {
         if step.focus != nil {
             haptics.impactOccurred(intensity: 0.5)
         }
-        guard voiceOn, !step.cue.isEmpty else { return }
-        speech.stopSpeaking(at: .word)
-        speak(step.cue)
+        guard voiceOn, !step.clips.isEmpty else {
+            voice.stop()
+            return
+        }
+        voice.play(step.clips, after: bellOn && step.bell ? 1.2 : 0.1)
+    }
+}
+
+/// Plays the guide's recorded voice clips (App/iOS/Voice/*.m4a) one after another.
+///
+/// A clip that isn't in the app is spoken by the phone's best voice instead, using the
+/// same script line, so a session never goes silent while recordings are being added.
+@MainActor
+final class VoicePlayer: NSObject {
+    /// Pause between two clips of the same step.
+    static let gap: TimeInterval = 0.35
+
+    /// True from the start of a list of clips until its last clip ends.
+    private(set) var isPlaying = false
+
+    private var queue: [String] = []
+    private var player: AVAudioPlayer?
+    private var utterance: AVSpeechUtterance?
+    private let speech = AVSpeechSynthesizer()
+    private lazy var fallbackVoice: AVSpeechSynthesisVoice? = Self.bestVoice()
+    private var waitTask: Task<Void, Never>?
+    private var isWaiting = false
+    private var isPaused = false
+    private var generation = 0
+
+    override init() {
+        super.init()
+        speech.delegate = self
     }
 
-    private func speak(_ text: String) {
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
-        utterance.rate = 0.43
-        utterance.pitchMultiplier = 0.92
-        utterance.preUtteranceDelay = bellOn && step.bell ? 1.2 : 0.1
-        speech.speak(utterance)
+    /// Whether the app carries a recording for this clip.
+    static func hasRecording(_ clip: String) -> Bool {
+        Bundle.main.url(forResource: clip, withExtension: "m4a") != nil
+    }
+
+    func play(_ clips: [String], after delay: TimeInterval = 0.1) {
+        stop()
+        guard !clips.isEmpty else { return }
+        queue = clips
+        isPlaying = true
+        wait(delay)
+    }
+
+    func pause() {
+        isPaused = true
+        player?.pause()
+        if speech.isSpeaking { speech.pauseSpeaking(at: .word) }
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        if let player {
+            player.play()
+        } else if speech.isPaused {
+            speech.continueSpeaking()
+        } else if isWaiting && waitTask == nil {
+            isWaiting = false
+            next()
+        }
+    }
+
+    func stop() {
+        generation += 1
+        waitTask?.cancel()
+        waitTask = nil
+        isWaiting = false
+        isPaused = false
+        queue = []
+        player?.stop()
+        player = nil
+        utterance = nil
+        if speech.isSpeaking || speech.isPaused { speech.stopSpeaking(at: .immediate) }
+        isPlaying = false
+    }
+
+    private func wait(_ seconds: TimeInterval) {
+        let current = generation
+        isWaiting = true
+        waitTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, current == self.generation, !Task.isCancelled else { return }
+            self.waitTask = nil
+            // While paused, resume() picks up from here.
+            guard !self.isPaused else { return }
+            self.isWaiting = false
+            self.next()
+        }
+    }
+
+    private func next() {
+        guard !queue.isEmpty else {
+            isPlaying = false
+            return
+        }
+        let clip = queue.removeFirst()
+        if let url = Bundle.main.url(forResource: clip, withExtension: "m4a"),
+           let clipPlayer = try? AVAudioPlayer(contentsOf: url) {
+            clipPlayer.delegate = self
+            player = clipPlayer
+            clipPlayer.play()
+        } else if let text = VoiceLines.text[clip] {
+            let line = AVSpeechUtterance(string: text)
+            line.voice = fallbackVoice
+            line.rate = 0.43
+            line.pitchMultiplier = 0.92
+            utterance = line
+            speech.speak(line)
+        } else {
+            finishedClip()
+        }
+    }
+
+    private func finishedClip() {
+        player = nil
+        utterance = nil
+        if queue.isEmpty {
+            isPlaying = false
+        } else {
+            wait(Self.gap)
+        }
     }
 
     private static func bestVoice() -> AVSpeechSynthesisVoice? {
@@ -164,7 +278,25 @@ final class SessionPlayer {
     }
 }
 
-/// A soft, synthesized singing-bowl tone, so the app ships no recorded audio.
+extension VoicePlayer: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+    nonisolated func audioPlayerDidFinishPlaying(_ finished: AVAudioPlayer, successfully flag: Bool) {
+        let id = ObjectIdentifier(finished)
+        Task { @MainActor in
+            guard let player = self.player, ObjectIdentifier(player) == id else { return }
+            self.finishedClip()
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish finished: AVSpeechUtterance) {
+        let id = ObjectIdentifier(finished)
+        Task { @MainActor in
+            guard let utterance = self.utterance, ObjectIdentifier(utterance) == id else { return }
+            self.finishedClip()
+        }
+    }
+}
+
+/// A soft, synthesized singing-bowl tone, so the bell needs no recording.
 final class Bell {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()

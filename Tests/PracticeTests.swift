@@ -86,4 +86,35 @@ final class PracticeTests: XCTestCase {
         XCTAssertEqual(map.focus(at: 15)?.current, .xiaDantian)
         XCTAssertEqual(map.focus(at: 25)?.previous, .xiaDantian)
     }
+
+    func testEveryClipTheSessionsUseHasAScriptLine() {
+        var practices: [Practice] = []
+        for naming in PointNaming.allCases {
+            practices.append(PracticeLibrary.smallCirculation(rounds: 20, pace: .steady, naming: naming))
+            practices.append(PracticeLibrary.standingRoot(minutes: 10, naming: naming))
+        }
+        for practice in practices {
+            for step in practice.steps where !step.cue.isEmpty {
+                XCTAssertFalse(step.clips.isEmpty, "\(practice.title) step \(step.title) has no voice clip")
+                for clip in step.clips {
+                    XCTAssertNotNil(VoiceLines.text[clip], "No script line for clip \(clip)")
+                }
+            }
+        }
+        for key in ["heart", "breath", "head", "still"] {
+            for n in 1...2 {
+                XCTAssertNotNil(VoiceLines.text["coach_\(key)_\(n)"])
+            }
+        }
+    }
+
+    func testCoachLinesNameTheirClip() {
+        var coach = Coach()
+        let start = Date()
+        let reading = Coach.Reading(sessionElapsed: 120, phase: .orbit, stillness: 0.1)
+        _ = coach.evaluate(reading, now: start)
+        let line = coach.evaluate(reading, now: start.addingTimeInterval(100))
+        XCTAssertEqual(line?.clip, "coach_still_1")
+        XCTAssertEqual(line.map { VoiceLines.text[$0.clip] }, line?.text)
+    }
 }
