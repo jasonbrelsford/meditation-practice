@@ -156,4 +156,60 @@ final class PracticeTests: XCTestCase {
         XCTAssertTrue(silent.endClips.isEmpty)
         XCTAssertEqual(silent.steps.filter(\.bell).count, 4)
     }
+
+    /// A phone flat on the belly, tilting by `amplitude` radians with each breath.
+    private func bellyTrack(rate: Double, amplitude: Double, seconds: Double = 180, phase: Double = 0,
+                            bumpAt: Double? = nil) -> (BellyBreathTracker, Double) {
+        var tracker = BellyBreathTracker()
+        var rng = SystemRandomNumberGenerator()
+        var t = 0.0
+        let axis = 0.7
+        while t < seconds {
+            var theta = amplitude * sin(2 * .pi * rate / 60 * t + phase)
+            theta += Double.random(in: -0.0004...0.0004, using: &rng)
+            var acceleration = 0.002
+            if let bumpAt, t >= bumpAt {
+                theta += t < bumpAt + 0.5 ? 0.05 : 0.03
+                if t < bumpAt + 0.5 { acceleration = 0.2 }
+            }
+            let g = (x: sin(theta) * cos(axis), y: sin(theta) * sin(axis), z: -cos(theta))
+            tracker.add(gravity: g, acceleration: acceleration, at: t)
+            t += 0.05
+        }
+        return (tracker, t)
+    }
+
+    func testBellyBreathingCountsSlowAndFastBreaths() {
+        for (rate, amplitude) in [(4.0, 0.004), (6.0, 0.003), (12.0, 0.0015), (20.0, 0.0012)] {
+            for phase in [0.0, 1.5] {
+                let (tracker, end) = bellyTrack(rate: rate, amplitude: amplitude, phase: phase)
+                let bpm = tracker.breathsPerMinute(now: end)
+                XCTAssertNotNil(bpm, "\(rate) per minute")
+                XCTAssertEqual(bpm ?? 0, rate, accuracy: rate * 0.1, "\(rate) per minute, phase \(phase)")
+                XCTAssertEqual(tracker.quality, .good)
+            }
+        }
+    }
+
+    func testBellyBreathingRecoversAfterThePhoneMoves() {
+        let (tracker, end) = bellyTrack(rate: 6, amplitude: 0.003, bumpAt: 90)
+        XCTAssertEqual(tracker.moves, 1)
+        XCTAssertEqual(tracker.breathsPerMinute(now: end) ?? 0, 6, accuracy: 0.6)
+    }
+
+    func testBellyBreathingSaysWhenTheSignalIsTooWeak() {
+        let (tracker, end) = bellyTrack(rate: 6, amplitude: 0.0001)
+        XCTAssertNil(tracker.breathsPerMinute(now: end))
+        XCTAssertEqual(tracker.quality, .weak)
+    }
+
+    func testLyingDownSitSkipsSittingCues() {
+        for guidance in Guidance.allCases {
+            let sit = PracticeLibrary.openSit(minutes: 30, guidance: guidance, lyingDown: true)
+            XCTAssertEqual(sit.totalSeconds, 1800, accuracy: 0.01)
+            let clips = sit.steps.flatMap(\.clips)
+            XCTAssertFalse(clips.contains("intro_settle"))
+            XCTAssertFalse(clips.contains { $0.hasPrefix("coach_head") })
+        }
+    }
 }

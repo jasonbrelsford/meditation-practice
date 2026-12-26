@@ -16,6 +16,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.guidance) private var guidance: Guidance = .light
     @AppStorage(Prefs.sound) private var sound: SoundChoice = .none
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
+    @AppStorage(Prefs.lyingDown) private var lyingDown = false
 
     @State private var running: Practice?
 
@@ -26,13 +27,15 @@ struct PracticeSetupView: View {
         case .standingRoot:
             return PracticeLibrary.standingRoot(minutes: standMinutes, naming: naming)
         case .openSit:
-            return PracticeLibrary.openSit(minutes: sitMinutes, guidance: guidance)
+            return PracticeLibrary.openSit(minutes: sitMinutes, guidance: guidance, lyingDown: lyingDown)
         }
     }
 
     /// In an open sit the guidance choice decides whether the voice speaks, and bells always ring.
     private var speaks: Bool { kind == .openSit ? guidance != .silent : voiceOn }
     private var rings: Bool { kind == .openSit ? true : bellOn }
+    /// Lying down, the phone goes on the belly to follow the breath.
+    private var lying: Bool { kind == .openSit && lyingDown }
 
     var body: some View {
         Form {
@@ -43,6 +46,17 @@ struct PracticeSetupView: View {
 
             Section("Session") {
                 if kind == .openSit {
+                    Picker("Position", selection: $lyingDown) {
+                        Text("Sitting").tag(false)
+                        Text("Lying down").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    if lyingDown {
+                        Text("Lay the phone flat on your belly, screen up, just below the ribs, so it can follow your breathing. Wear your Apple Watch and open Orbit on it for heart rate.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        NavigationLink("Try the 2-minute breathing test first") { BreathTestView() }
+                    }
                     Stepper(value: $sitMinutes, in: 5...120, step: 5) {
                         Text("Length: \(sitMinutes) min")
                     }
@@ -99,8 +113,10 @@ struct PracticeSetupView: View {
             }
 
             Section {
-                Picker("Where's your phone?", selection: $placement) {
-                    ForEach(BodySensor.Placement.allCases) { Text($0.label).tag($0) }
+                if !lying {
+                    Picker("Where's your phone?", selection: $placement) {
+                        ForEach(BodySensor.Placement.allCases) { Text($0.label).tag($0) }
+                    }
                 }
                 Toggle("Gentle coaching", isOn: $coachOn)
             } header: {
@@ -129,7 +145,8 @@ struct PracticeSetupView: View {
                     voiceOn: speaks,
                     bellOn: rings,
                     coachOn: coachOn,
-                    placement: placement,
+                    placement: lying ? .belly : placement,
+                    lyingDown: lying,
                     guideVoice: guideVoice,
                     sound: sound,
                     soundLevel: soundLevel
@@ -144,6 +161,7 @@ struct SessionOptions {
     var bellOn: Bool
     var coachOn: Bool
     var placement: BodySensor.Placement
+    var lyingDown = false
     var guideVoice: String = ""
     var sound: SoundChoice = .none
     var soundLevel: Double = 0.35

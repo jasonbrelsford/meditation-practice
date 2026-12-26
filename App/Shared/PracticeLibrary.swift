@@ -191,10 +191,20 @@ enum PracticeLibrary {
 
     /// A quiet sit of a set length, guided as much or as little as the person likes.
     /// When the time is up the bell rings and they can keep sitting for as long as they want.
-    static func openSit(minutes: Int = 30, guidance: Guidance = .light) -> Practice {
+    /// Lying down, the phone rests on the belly to follow the breath, and the guide skips the sitting cues.
+    static func openSit(minutes: Int = 30, guidance: Guidance = .light, lyingDown: Bool = false) -> Practice {
         let total = Double(max(5, min(minutes, 180)) * 60)
         var steps: [Step] = []
-        let sitDetail = "Sit tall and easy. Let the breath be low and slow. When the mind wanders, come back to the belly."
+        let sitDetail = lyingDown
+            ? "Lie on your back, arms by your sides. Let the breath be low and slow. When the mind wanders, come back to the belly."
+            : "Sit tall and easy. Let the breath be low and slow. When the mind wanders, come back to the belly."
+        let settle = lyingDown
+            ? Step(phase: .settle, title: "Settle", cue: VoiceLines.text["intro_belly"] ?? "",
+                   detail: "Lie back. Let the floor hold you. In for 4, out for 6.", seconds: 60, pace: .settling,
+                   bell: true, clips: ["intro_belly"])
+            : Step(phase: .settle, title: "Settle", cue: VoiceLines.text["intro_settle"] ?? "",
+                   detail: "Feet flat. Spine tall but easy. Shoulders heavy.", seconds: 40, bell: true,
+                   clips: ["intro_settle"])
 
         func spoken(_ clips: [String]) -> String {
             clips.compactMap { VoiceLines.text[$0] }.joined(separator: " ")
@@ -214,20 +224,21 @@ enum PracticeLibrary {
 
         switch guidance {
         case .full:
-            steps.append(Step(phase: .settle, title: "Settle", cue: spoken(["intro_settle"]),
-                              detail: "Feet flat. Spine tall but easy. Shoulders heavy.", seconds: 40, bell: true,
-                              clips: ["intro_settle"]))
-            steps.append(Step(phase: .settle, title: "Breathe into the belly", cue: spoken(["intro_belly"]),
-                              detail: "In for 4, out for 6. The belly moves, the chest stays quiet.", seconds: 60,
-                              pace: .settling, clips: ["intro_belly"]))
-            let reminders = ["close_rest", "coach_still_1", "coach_breath_2", "coach_heart_1",
+            steps.append(settle)
+            if !lyingDown {
+                steps.append(Step(phase: .settle, title: "Breathe into the belly", cue: spoken(["intro_belly"]),
+                                  detail: "In for 4, out for 6. The belly moves, the chest stays quiet.", seconds: 60,
+                                  pace: .settling, clips: ["intro_belly"]))
+            }
+            var reminders = ["close_rest", "coach_still_1", "coach_breath_2", "coach_heart_1",
                              "coach_head_2", "coach_still_2", "coach_breath_1", "coach_heart_2"]
-            addSits(total - 100, chunk: 300, clips: { [reminders[$0 % reminders.count]] }, bell: false)
+            // Lying down, the head is already supported.
+            if lyingDown { reminders.removeAll { $0.hasPrefix("coach_head") } }
+            let opening = steps.reduce(0) { $0 + $1.seconds }
+            addSits(total - opening, chunk: 300, clips: { [reminders[$0 % reminders.count]] }, bell: false)
         case .light:
-            steps.append(Step(phase: .settle, title: "Settle", cue: spoken(["intro_settle"]),
-                              detail: "Feet flat. Spine tall but easy. Shoulders heavy.", seconds: 40, bell: true,
-                              clips: ["intro_settle"]))
-            addSits(total - 40, chunk: total, clips: { _ in [] }, bell: false)
+            steps.append(settle)
+            addSits(total - settle.seconds, chunk: total, clips: { _ in [] }, bell: false)
         case .silent:
             steps.append(Step(phase: .rest, title: "Sit", cue: "", detail: sitDetail,
                               seconds: min(900, total), bell: true))
@@ -241,7 +252,9 @@ enum PracticeLibrary {
         var practice = Practice(
             kind: .openSit,
             title: "Open Sit",
-            subtitle: "Sit for as long as you choose, then keep going if you want to.",
+            subtitle: lyingDown
+                ? "Lie down for as long as you choose, with the phone on your belly, then keep going if you want to."
+                : "Sit for as long as you choose, then keep going if you want to.",
             steps: steps
         )
         practice.openEnded = true
