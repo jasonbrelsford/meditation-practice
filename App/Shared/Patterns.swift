@@ -122,6 +122,7 @@ enum SoundChoiceName {
         case "", "none": return "no sound"
         case "steady": return "steady noise"
         case "breath": return "breath pacer"
+        case "journey": return "surf, rain and bowls"
         case "surf": return "surf"
         case "rain": return "rain"
         case "drone": return "warm drone"
