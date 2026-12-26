@@ -59,4 +59,10 @@ enum Prefs {
     static let coach = "coachOn"
     static let placement = "placement"
     static let standMinutes = "standMinutes"
+    /// A recorded voice's id, or GuideVoice.phone. Empty means the first recorded voice.
+    static let guideVoice = "guideVoice"
+}
+
+enum GuideVoice {
+    static let phone = "phone"
 }

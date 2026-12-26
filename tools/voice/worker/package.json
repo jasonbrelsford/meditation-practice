@@ -1,0 +1,7 @@
+{
+  "name": "orbit-voices",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy", "test": "node --test test/plan.test.js" },
+  "devDependencies": { "wrangler": "^4" }
+}

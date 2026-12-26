@@ -11,6 +11,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.coach) private var coachOn = true
     @AppStorage(Prefs.placement) private var placement: BodySensor.Placement = .lap
     @AppStorage(Prefs.standMinutes) private var standMinutes = 8
+    @AppStorage(Prefs.guideVoice) private var guideVoice = ""
 
     @State private var running: Practice?
 
@@ -43,6 +44,13 @@ struct PracticeSetupView: View {
                     ForEach(PointNaming.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Voice", isOn: $voiceOn)
+                if voiceOn {
+                    NavigationLink {
+                        VoicePickerView()
+                    } label: {
+                        LabeledContent("Guide voice", value: VoicePickerView.label(for: guideVoice))
+                    }
+                }
                 Toggle("Bell", isOn: $bellOn)
             }
 
@@ -77,7 +85,8 @@ struct PracticeSetupView: View {
                     voiceOn: voiceOn,
                     bellOn: bellOn,
                     coachOn: coachOn,
-                    placement: placement
+                    placement: placement,
+                    guideVoice: guideVoice
                 )
             )
         }
@@ -89,4 +98,5 @@ struct SessionOptions {
     var bellOn: Bool
     var coachOn: Bool
     var placement: BodySensor.Placement
+    var guideVoice: String = ""
 }

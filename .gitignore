@@ -10,6 +10,8 @@ build/
 *.m4a
 *.wav
 *.aiff
+# ...except the guide's own recorded voices, made under licences that allow shipping them
+!App/iOS/Voice/*.m4a
 
 # Python caches from the figure and voice tools
 __pycache__/

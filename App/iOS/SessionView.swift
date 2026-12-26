@@ -22,7 +22,7 @@ struct SessionView: View {
 
     init(practice: Practice, options: SessionOptions) {
         self.options = options
-        _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn))
+        _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn, guideVoice: VoicePlayer.resolve(options.guideVoice)))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         var coach = Coach()
         coach.enabled = options.coachOn

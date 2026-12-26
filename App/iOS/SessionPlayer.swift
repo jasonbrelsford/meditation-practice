@@ -20,16 +20,17 @@ final class SessionPlayer {
     private(set) var previousFocus: FocusPoint?
 
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private let voice = VoicePlayer()
+    @ObservationIgnored private let voice: VoicePlayer
     @ObservationIgnored private let bell = Bell()
     @ObservationIgnored private let haptics = UIImpactFeedbackGenerator(style: .soft)
 
     static let tick: Double = 0.1
 
-    init(practice: Practice, voiceOn: Bool, bellOn: Bool) {
+    init(practice: Practice, voiceOn: Bool, bellOn: Bool, guideVoice: String? = nil) {
         self.practice = practice
         self.voiceOn = voiceOn
         self.bellOn = bellOn
+        self.voice = VoicePlayer(voice: guideVoice)
     }
 
     var step: Step { practice.steps[stepIndex] }
@@ -150,12 +151,15 @@ final class SessionPlayer {
     }
 }
 
-/// Plays the guide's recorded voice clips (App/iOS/Voice/*.m4a) one after another.
+/// Plays the guide's recorded voice clips (App/iOS/Voice/<voice>_<clip>.m4a) one after another.
 ///
 /// A clip that isn't in the app is spoken by the phone's best voice instead, using the
-/// same script line, so a session never goes silent while recordings are being added.
+/// same script line, so a session never goes silent.
 @MainActor
 final class VoicePlayer: NSObject {
+    /// The recorded voice to use, by id. Nil means the phone's own voice.
+    let voice: String?
+
     /// Pause between two clips of the same step.
     static let gap: TimeInterval = 0.35
 
@@ -172,14 +176,27 @@ final class VoicePlayer: NSObject {
     private var isPaused = false
     private var generation = 0
 
-    override init() {
+    init(voice: String?) {
+        self.voice = voice
         super.init()
         speech.delegate = self
     }
 
-    /// Whether the app carries a recording for this clip.
-    static func hasRecording(_ clip: String) -> Bool {
-        Bundle.main.url(forResource: clip, withExtension: "m4a") != nil
+    static func recordingURL(voice: String, clip: String) -> URL? {
+        Bundle.main.url(forResource: "\(voice)_\(clip)", withExtension: "m4a")
+    }
+
+    /// The recorded voices whose every line is in the app, in picker order.
+    static let installedVoices: [RecordedVoice] = VoiceLines.voices.filter { v in
+        VoiceLines.text.keys.allSatisfy { recordingURL(voice: v.id, clip: $0) != nil }
+    }
+
+    /// The voice to use for a saved choice: the saved voice if it's in the app,
+    /// "phone" for the phone's voice, otherwise the first recorded voice.
+    static func resolve(_ saved: String) -> String? {
+        if saved == GuideVoice.phone { return nil }
+        if installedVoices.contains(where: { $0.id == saved }) { return saved }
+        return installedVoices.first?.id
     }
 
     func play(_ clips: [String], after delay: TimeInterval = 0.1) {
@@ -243,7 +260,7 @@ final class VoicePlayer: NSObject {
             return
         }
         let clip = queue.removeFirst()
-        if let url = Bundle.main.url(forResource: clip, withExtension: "m4a"),
+        if let voice, let url = Self.recordingURL(voice: voice, clip: clip),
            let clipPlayer = try? AVAudioPlayer(contentsOf: url) {
             clipPlayer.delegate = self
             player = clipPlayer
