@@ -12,7 +12,7 @@ Working name **Orbit**: an iPhone app (with an Apple Watch companion) that guide
 - **Noticing:** iPhone motion for stillness, breath counting with the phone on the belly, AirPods for head drift, and Apple Watch heart rate. Gentle coaching lines, at most one every 90 seconds, only about the body.
 - **History:** sessions saved on the device, with streak, minutes, stillness, breathing and heart rate.
 
-The bell is synthesized and the voice is the built-in iOS voice, so the app ships no recorded audio.
+The bell is synthesized. The guide's voice plays recorded clips from `App/iOS/Voice/`; until those are added, the phone's best installed voice reads the same lines. See `tools/voice/README.md`.
 
 ## Building
 

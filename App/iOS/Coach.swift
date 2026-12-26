@@ -19,6 +19,12 @@ struct Coach {
     private var startHeartRate: Double?
     private var used: [String: Int] = [:]
 
+    /// A coaching line: the recorded clip to play, and its text for the screen.
+    struct Line: Equatable {
+        var clip: String
+        var text: String
+    }
+
     struct Reading {
         var sessionElapsed: TimeInterval
         var phase: Step.Phase
@@ -28,7 +34,7 @@ struct Coach {
         var heartRate: Double?
     }
 
-    mutating func evaluate(_ r: Reading, now: Date = .now) -> String? {
+    mutating func evaluate(_ r: Reading, now: Date = .now) -> Line? {
         if startHeartRate == nil, let hr = r.heartRate, r.sessionElapsed > 20 { startHeartRate = hr }
 
         restlessSince = track(restlessSince, (r.stillness ?? 1) < 0.4, now)
@@ -45,8 +51,8 @@ struct Coach {
 
         let candidates: [(key: String, since: Date?, hold: TimeInterval, lines: [String])] = [
             ("heart", heartRiseSince, 60, [
-                "Soften the effort. Let attention rest lower, in the belly.",
-                "Nothing needs to be made to happen. Let the breath sink and the effort go.",
+                "Soften the effort. Let your attention rest lower, in the belly.",
+                "Nothing needs to be made to happen. Let the breath sink, and the effort go.",
             ]),
             ("breath", fastBreathSince, 45, [
                 "Let the breath slow down. Make the out-breath long, and let it sink.",
@@ -67,7 +73,8 @@ struct Coach {
             let count = used[c.key, default: 0]
             used[c.key] = count + 1
             lastCue = now
-            return c.lines[count % c.lines.count]
+            let n = count % c.lines.count
+            return Line(clip: "coach_\(c.key)_\(n + 1)", text: c.lines[n])
         }
         return nil
     }

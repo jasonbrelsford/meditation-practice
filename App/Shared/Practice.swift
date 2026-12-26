@@ -27,6 +27,8 @@ struct Step: Identifiable, Hashable {
     var pace: BreathPace?
     /// Ring the bell as the step starts.
     var bell: Bool = false
+    /// Recorded voice clips to play, in order, when the step starts. See VoiceLines.
+    var clips: [String] = []
 }
 
 /// A whole guided practice.
@@ -61,6 +63,15 @@ enum PointNaming: String, CaseIterable, Codable, Identifiable {
         case .traditional: return point.spokenName
         case .plain: return point.plainName
         case .both: return "\(point.spokenName), \(point.plainName.lowercased())"
+        }
+    }
+
+    /// The recorded clips that name a point this way.
+    func clips(_ point: FocusPoint) -> [String] {
+        switch self {
+        case .traditional: return ["name_\(point.rawValue)"]
+        case .plain: return ["plain_\(point.rawValue)"]
+        case .both: return ["name_\(point.rawValue)", "plain_\(point.rawValue)"]
         }
     }
 }

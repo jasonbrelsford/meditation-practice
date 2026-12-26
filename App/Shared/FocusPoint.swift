@@ -106,24 +106,6 @@ enum FocusPoint: String, CaseIterable, Codable, Identifiable, Hashable {
 
     enum Side { case front, back, center }
 
-    /// Position on the orbit diagram, 0...1 on both axes. The figure faces left:
-    /// the front of the body is on the left, the back on the right.
-    var diagramPosition: (x: Double, y: Double) {
-        switch self {
-        case .baihui: return (0.52, 0.04)
-        case .shangDantian: return (0.24, 0.15)
-        case .yuzhen: return (0.78, 0.15)
-        case .dazhui: return (0.80, 0.30)
-        case .zhongDantian: return (0.20, 0.44)
-        case .mingmen: return (0.82, 0.60)
-        case .xiaDantian: return (0.22, 0.66)
-        case .weilu: return (0.74, 0.81)
-        case .huiyin: return (0.48, 0.87)
-        case .laogong: return (0.08, 0.66)
-        case .yongquan: return (0.48, 0.98)
-        }
-    }
-
     /// The next point on the loop, wrapping back to the lower belly.
     var nextOnOrbit: FocusPoint {
         guard let index = FocusPoint.orbit.firstIndex(of: self) else { return .xiaDantian }
