@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PracticeSetupView: View {
     let kind: Practice.Kind
+    var stage: PathStage = .setDown
 
     @AppStorage(Prefs.rounds) private var rounds = 6
     @AppStorage(Prefs.pace) private var pace: OrbitPace = .steady
@@ -28,14 +29,25 @@ struct PracticeSetupView: View {
             return PracticeLibrary.standingRoot(minutes: standMinutes, naming: naming)
         case .openSit:
             return PracticeLibrary.openSit(minutes: sitMinutes, guidance: guidance, lyingDown: lyingDown)
+        case .path:
+            return PracticeLibrary.pathStage(stage, minutes: pathMinutes ?? stage.defaultMinutes,
+                                             guidance: guidance, lyingDown: lyingDown)
         }
     }
 
+    @State private var pathMinutes: Int?
+    private var isSitKind: Bool { kind == .openSit || kind == .path }
+    private var minutesBinding: Binding<Int> {
+        kind == .path
+            ? Binding(get: { pathMinutes ?? stage.defaultMinutes }, set: { pathMinutes = $0 })
+            : $sitMinutes
+    }
+
     /// In an open sit the guidance choice decides whether the voice speaks, and bells always ring.
-    private var speaks: Bool { kind == .openSit ? guidance != .silent : voiceOn }
-    private var rings: Bool { kind == .openSit ? true : bellOn }
+    private var speaks: Bool { isSitKind ? guidance != .silent : voiceOn }
+    private var rings: Bool { isSitKind ? true : bellOn }
     /// Lying down, the phone goes on the belly to follow the breath.
-    private var lying: Bool { kind == .openSit && lyingDown }
+    private var lying: Bool { isSitKind && lyingDown }
 
     var body: some View {
         Form {
@@ -45,7 +57,7 @@ struct PracticeSetupView: View {
             }
 
             Section("Session") {
-                if kind == .openSit {
+                if isSitKind {
                     Picker("Position", selection: $lyingDown) {
                         Text("Sitting").tag(false)
                         Text("Lying down").tag(true)
@@ -57,8 +69,8 @@ struct PracticeSetupView: View {
                             .foregroundStyle(.secondary)
                         NavigationLink("Try the 2-minute breathing test first") { BreathTestView() }
                     }
-                    Stepper(value: $sitMinutes, in: 5...120, step: 5) {
-                        Text("Length: \(sitMinutes) min")
+                    Stepper(value: minutesBinding, in: 5...120, step: 5) {
+                        Text("Length: \(minutesBinding.wrappedValue) min")
                     }
                     Picker("Guidance", selection: $guidance) {
                         ForEach(Guidance.allCases) { Text($0.label).tag($0) }
@@ -79,7 +91,7 @@ struct PracticeSetupView: View {
                 } else {
                     Stepper("Minutes: \(standMinutes)", value: $standMinutes, in: 5...30)
                 }
-                if kind != .openSit {
+                if !isSitKind {
                     Picker("Point names", selection: $naming) {
                         ForEach(PointNaming.allCases) { Text($0.label).tag($0) }
                     }
@@ -147,7 +159,7 @@ struct PracticeSetupView: View {
                     coachOn: coachOn,
                     placement: lying ? .belly : placement,
                     lyingDown: lying,
-                    guidance: kind == .openSit ? guidance : nil,
+                    guidance: isSitKind ? guidance : nil,
                     guideVoice: guideVoice,
                     sound: sound,
                     soundLevel: soundLevel

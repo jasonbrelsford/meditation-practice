@@ -35,6 +35,9 @@ final class SessionRecord {
     var guidance: String = ""
     var sound: String = ""
     var lyingDown: Bool = false
+    /// The Deepening path stage (0 for other practices) and the time that was set, for opening the next stage.
+    var pathStage: Int = 0
+    var setSeconds: Double = 0
 
     /// What pattern-finding uses from this sit.
     var features: SitFeatures {
@@ -66,7 +69,9 @@ final class SessionRecord {
         rating: Int = 0,
         guidance: String = "",
         sound: String = "",
-        lyingDown: Bool = false
+        lyingDown: Bool = false,
+        pathStage: Int = 0,
+        setSeconds: Double = 0
     ) {
         self.date = date
         self.practiceTitle = practiceTitle
@@ -81,6 +86,8 @@ final class SessionRecord {
         self.guidance = guidance
         self.sound = sound
         self.lyingDown = lyingDown
+        self.pathStage = pathStage
+        self.setSeconds = setSeconds
     }
 }
 
@@ -101,6 +108,7 @@ enum Prefs {
     static let sound = "sound"
     static let soundLevel = "soundLevel"
     static let lyingDown = "lyingDown"
+    static let pathAllOpen = "pathAllOpen"
 }
 
 enum GuideVoice {

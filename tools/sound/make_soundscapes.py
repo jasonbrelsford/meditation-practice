@@ -1,0 +1,167 @@
+"""Layered background soundscapes for Orbit: soft, slow, and meant to sit far in the background.
+
+Each one is a bed (surf, rain, wind or a warm drone) with a quiet chord pad, and a breathing-paced
+beat mixed well underneath. The same recipes are synthesized live in App/iOS/Soundscape.swift.
+Everything is made here from scratch, so there is no licence question.
+
+Usage: python3 make_soundscapes.py OUTDIR [seconds]
+"""
+import math, subprocess, sys
+import numpy as np
+
+SR = 44100
+rng = np.random.default_rng(7)
+
+def onepole_lp(x, fc):
+    a = math.exp(-2 * math.pi * fc / SR)
+    y = np.empty_like(x); s = 0.0
+    for i in range(len(x)):
+        s = (1 - a) * x[i] + a * s; y[i] = s
+    return y
+
+def lp(x, fc, order=2):
+    for _ in range(order): x = onepole_lp(x, fc)
+    return x
+
+def hp(x, fc):
+    return x - lp(x, fc, 1)
+
+def pink(n):
+    # Voss-McCartney-ish via filtered white: sum of one-pole lowpasses
+    w = rng.standard_normal(n)
+    b = [0.99886, 0.99332, 0.96900, 0.86650, 0.55000]
+    g = [0.0555179, 0.0750759, 0.1538520, 0.3104856, 0.5329522]
+    out = np.zeros(n)
+    for bi, gi in zip(b, g):
+        s = 0.0; y = np.empty(n)
+        for i in range(n):
+            s = bi * s + gi * w[i]; y[i] = s
+        out += y
+    return out * 0.11
+
+def brown(n):
+    w = rng.standard_normal(n) * 0.02
+    y = np.empty(n); s = 0.0
+    for i in range(n):
+        s = 0.998 * s + w[i]; y[i] = s
+    return y
+
+def smooth_random(n, every_s, lo, hi):
+    """A slowly wandering value between lo and hi, new target every ~every_s seconds."""
+    pts = int(n / (every_s * SR)) + 3
+    vals = rng.uniform(lo, hi, pts)
+    t = np.linspace(0, pts - 1, n)
+    i = np.floor(t).astype(int); f = t - i
+    f = 0.5 - 0.5 * np.cos(np.pi * f)
+    return vals[i] * (1 - f) + vals[np.minimum(i + 1, pts - 1)] * f
+
+def pad(n, t, notes, level=1.0):
+    """Soft chord: each note is two slightly detuned sines with a slow swell, no attack."""
+    out = np.zeros((n, 2))
+    for k, f in enumerate(notes):
+        swell = 0.55 + 0.45 * np.sin(2 * np.pi * t / (23 + 7 * k) + k)
+        for d, pan in ((-0.6, 0.35), (0.6, 0.65)):
+            ph = rng.uniform(0, 2 * np.pi)
+            s = np.sin(2 * np.pi * (f + d) * t + ph) + 0.18 * np.sin(2 * np.pi * 2 * (f + d) * t + ph)
+            out[:, 0] += s * swell * (1 - pan)
+            out[:, 1] += s * swell * pan
+    return out * level / len(notes)
+
+def beat(n, t, carrier, freq, level):
+    """Binaural beat (left carrier, right carrier + freq), very low."""
+    l = np.sin(2 * np.pi * carrier * t)
+    r = np.sin(2 * np.pi * (carrier + freq) * t)
+    return np.stack([l, r], 1) * level
+
+def surf(n, t):
+    # Waves every ~9 s with natural variation: noise swelled by a slow, uneven envelope.
+    period = smooth_random(n, 30, 8, 12)
+    phase = np.cumsum(1 / (period * SR))
+    env = (0.5 - 0.5 * np.cos(2 * np.pi * phase)) ** 1.6
+    env = 0.25 + 0.75 * env
+    l = lp(brown(n) * 0.8 + pink(n) * 1.0, 1800) * env
+    r = lp(brown(n) * 0.8 + pink(n) * 1.0, 1800) * np.roll(env, int(0.4 * SR))
+    return np.stack([l, r], 1)
+
+def rain(n, t):
+    bed_l = lp(hp(pink(n), 300), 2500); bed_r = lp(hp(pink(n), 300), 2500)
+    drops = np.zeros((n, 2))
+    count = int(n / SR * 9)
+    for _ in range(count):
+        at = rng.integers(0, n - 4000); f = rng.uniform(1500, 3200); length = 2200
+        tt = np.arange(length) / SR
+        d = np.sin(2 * np.pi * f * tt) * np.exp(-tt * rng.uniform(60, 120)) * rng.uniform(0.02, 0.07)
+        pan = rng.uniform(0.15, 0.85)
+        drops[at:at + length, 0] += d * (1 - pan); drops[at:at + length, 1] += d * pan
+    drops[:, 0] = lp(drops[:, 0], 3500, 1); drops[:, 1] = lp(drops[:, 1], 3500, 1)
+    swell = smooth_random(n, 20, 0.75, 1.0)
+    return np.stack([bed_l * swell, bed_r * swell], 1) + drops
+
+def wind(n, t):
+    gust = smooth_random(n, 12, 0.35, 1.0)
+    cut = smooth_random(n, 9, 500, 1400)
+    l = pink(n); r = pink(n)
+    # A slowly moving low-pass gives the whoosh; approximate with two fixed filters blended.
+    lo_l, hi_l = lp(l, 500), lp(l, 1400); lo_r, hi_r = lp(r, 500), lp(r, 1400)
+    m = (cut - 500) / 900
+    return np.stack([(lo_l * (1 - m) + hi_l * m) * gust, (lo_r * (1 - m) + hi_r * m) * gust], 1) * 1.6
+
+def bowl(n, t):
+    """Sparse, distant singing-bowl tones every 25 to 45 seconds."""
+    out = np.zeros((n, 2))
+    at = int(rng.uniform(3, 8) * SR)
+    while at < n:
+        base = rng.choice([220.0, 261.6, 293.7])
+        length = min(n - at, int(14 * SR)); tt = np.arange(length) / SR
+        tone = (np.sin(2 * np.pi * base * tt) * np.exp(-tt * 0.35)
+                + 0.35 * np.sin(2 * np.pi * base * 2.76 * tt) * np.exp(-tt * 0.8)
+                + 0.12 * np.sin(2 * np.pi * base * 5.4 * tt) * np.exp(-tt * 1.6))
+        tone *= np.minimum(1, tt * 40) * 0.18
+        pan = rng.uniform(0.3, 0.7)
+        out[at:at + length, 0] += tone * (1 - pan); out[at:at + length, 1] += tone * pan
+        at += int(rng.uniform(25, 45) * SR)
+    return out
+
+def norm_rms(x, db):
+    rms = np.sqrt(np.mean(x ** 2)) + 1e-12
+    return x * (10 ** (db / 20) / rms)
+
+RECIPES = {
+    # name: (bed, pad notes, beat carrier, beat Hz, extra)
+    "surf-and-pad": ("surf", [110.0, 164.8, 220.0, 277.2], 180.0, 6.0, None),
+    "soft-rain": ("rain", [98.0, 146.8, 196.0, 246.9], 170.0, 6.0, None),
+    "warm-drone": ("wind", [55.0, 110.0, 165.0, 220.0], 160.0, 10.0, None),
+    "distant-bowls": ("wind", [130.8, 196.0, 261.6], 180.0, 6.0, "bowl"),
+}
+
+def make(name, seconds):
+    bed_name, notes, carrier, bfreq, extra = RECIPES[name]
+    n = int(seconds * SR); t = np.arange(n) / SR
+    bed = {"surf": surf, "rain": rain, "wind": wind}[bed_name](n, t)
+    mix = norm_rms(bed, -30)
+    p = pad(n, t, notes)
+    mix += norm_rms(p, -37 if bed_name != "wind" else -33)
+    if extra == "bowl":
+        mix += norm_rms(bowl(n, t), -38)
+    # The beat sits about 16 dB under the bed: there if you listen for it, not otherwise.
+    mix += norm_rms(beat(n, t, carrier, bfreq, 1.0), -46)
+    # Gentle on phone speakers: roll off the very low end and the top.
+    for c in range(2):
+        mix[:, c] = lp(hp(mix[:, c], 70), 6000, 1)
+    mix = norm_rms(mix, -28)
+    fade = int(8 * SR); ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
+    mix[:fade] *= ramp[:, None]; mix[-fade:] *= ramp[::-1, None]
+    peak = np.max(np.abs(mix))
+    if peak > 0.89: mix *= 0.89 / peak
+    return mix
+
+def write_m4a(path, x):
+    pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes()
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(SR), "-ac", "2",
+                    "-i", "-", "-c:a", "aac", "-b:a", "160k", path], input=pcm, check=True)
+
+if __name__ == "__main__":
+    out = sys.argv[1]; seconds = float(sys.argv[2]) if len(sys.argv) > 2 else 120
+    for name in RECIPES:
+        write_m4a(f"{out}/{name}.m4a", make(name, seconds))
+        print("wrote", name)

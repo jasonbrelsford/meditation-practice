@@ -27,6 +27,15 @@ struct HomeView: View {
                         )
                     }
                     NavigationLink {
+                        PathView()
+                    } label: {
+                        PracticeRow(
+                            title: "The Deepening path",
+                            subtitle: "Seven guided sits that build on each other, from setting worries down to picturing a day ahead.",
+                            symbol: "stairs"
+                        )
+                    }
+                    NavigationLink {
                         PracticeSetupView(kind: .standingRoot)
                     } label: {
                         PracticeRow(

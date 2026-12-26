@@ -56,11 +56,11 @@ final class MicBreathSensor {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return }
         let meter = LoudnessMeter(sampleRate: format.sampleRate, frameSeconds: 1 / SoundBreathTracker.rate)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let samples = buffer.floatChannelData?[0] else { return }
             let levels = meter.add(samples, count: Int(buffer.frameLength))
             guard !levels.isEmpty else { return }
-            Task { @MainActor [weak self] in self?.receive(levels) }
+            Task { @MainActor in self?.receive(levels) }
         }
         engine.prepare()
         do {
