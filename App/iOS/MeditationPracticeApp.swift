@@ -106,7 +106,8 @@ enum Prefs {
     /// to choose from starts on a recorded voice.
     static let guideVoice = "guideVoiceRecorded"
     static let sitMinutes = "sitMinutes"
-    static let guidance = "guidance"
+    /// A new key since "Full voice" became "Only when needed", so everyone starts on it.
+    static let guidance = "guidanceV2"
     static let sound = "sound"
     static let soundLevel = "soundLevel"
     static let lyingDown = "lyingDown"

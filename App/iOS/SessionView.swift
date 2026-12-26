@@ -77,6 +77,7 @@ struct SessionView: View {
         .padding(.vertical)
         .onAppear {
             player.setBreathBaseline(lastCountedBreathing)
+            coach.restingHeartRate = pastRestingHeartRate()
             player.start()
             body_.start()
             head.start()
@@ -210,11 +211,21 @@ struct SessionView: View {
     /// Let the heartbeat pulse and breath swell follow the body: the Watch for heart rate, and the
     /// phone on the belly (or the Watch) for breathing.
     private func followBody() {
-        let heart = watch.isLive ? watch.heartRate : nil
-        var breath: Double?
-        if body_.breathQuality == .good { breath = body_.breathsPerMinute }
-        if breath == nil, watch.isLive { breath = watch.wristBreathsPerMinute }
-        player.follow(heartRate: heart, breathsPerMinute: breath)
+        player.follow(heartRate: watch.isLive ? watch.heartRate : nil, breathsPerMinute: currentBreathing)
+    }
+
+    /// Breathing from the phone on the belly when it can follow it well, else from the Watch.
+    private var currentBreathing: Double? {
+        if body_.breathQuality == .good, let b = body_.breathsPerMinute { return b }
+        return watch.isLive ? watch.wristBreathsPerMinute : nil
+    }
+
+    /// Your usual heart rate at the end of past sits, so the guide knows when you started already calm.
+    private func pastRestingHeartRate() -> Double? {
+        var descriptor = FetchDescriptor<SessionRecord>(sortBy: [SortDescriptor(\.date, order: .reverse)])
+        descriptor.fetchLimit = 30
+        let rates = ((try? modelContext.fetch(descriptor)) ?? []).compactMap(\.endHeartRate)
+        return rates.count >= 3 ? rates.median : nil
     }
 
     private func checkCoach() {
@@ -228,8 +239,7 @@ struct SessionView: View {
             sessionElapsed: player.totalElapsed,
             phase: player.step.phase,
             stillness: watch.isLive ? min(body_.stillness ?? 1, watch.wristStillness ?? 1) : body_.stillness,
-            headDriftDegrees: options.lyingDown ? nil : head.driftDegrees,
-            breathsPerMinute: body_.breathsPerMinute,
+            breathsPerMinute: currentBreathing,
             heartRate: watch.isLive ? watch.heartRate : nil
         )
         if let line = coach.evaluate(reading) {

@@ -23,6 +23,8 @@ The bell is synthesized. The guide's voice plays recorded clips from `App/iOS/Vo
 
 ## Docs
 
+- `docs/VOICE-RULE.md`: when the guide's voice may speak (only when needed, never on a timer).
+
 - `docs/RESEARCH.md`: rivals, pricing, and what Apple's sensors can and can't tell.
 - `docs/QIGONG-SESSION.md`: the points, their order, and how the guided session is built.
 - `docs/PLAN.md`: what comes next.
