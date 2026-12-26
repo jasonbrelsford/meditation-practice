@@ -35,13 +35,14 @@ final class SessionPlayer {
     static let tick: Double = 0.1
 
     init(practice: Practice, voiceOn: Bool, bellOn: Bool, guideVoice: String? = nil,
-         sound: SoundChoice = .none, soundLevel: Double = 0.35) {
+         sound: SoundChoice = .none, soundLevel: Double = 0.35, beat: Bool = true) {
         self.practice = practice
         self.voiceOn = voiceOn
         self.bellOn = bellOn
         self.voice = VoicePlayer(voice: guideVoice)
         let pace = practice.steps.first(where: { $0.pace != nil })?.pace ?? .settling
-        self.soundscape = Soundscape(choice: sound, level: soundLevel, inhale: pace.inhale, exhale: pace.exhale)
+        self.soundscape = Soundscape(choice: sound, level: soundLevel, beat: beat,
+                                     inhale: pace.inhale, exhale: pace.exhale)
     }
 
     /// Whether a beat sound is playing as binaural beats (headphones) rather than on the speaker.

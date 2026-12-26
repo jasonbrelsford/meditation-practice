@@ -24,7 +24,8 @@ struct SessionView: View {
         self.options = options
         _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn,
                                                   guideVoice: VoicePlayer.resolve(options.guideVoice),
-                                                  sound: options.sound, soundLevel: options.soundLevel))
+                                                  sound: options.sound, soundLevel: options.soundLevel,
+                                                  beat: options.beatOn))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         var coach = Coach()
         coach.enabled = options.coachOn
@@ -35,7 +36,7 @@ struct SessionView: View {
         VStack(spacing: 16) {
             header
             if player.practice.isSit {
-                SitClock(player: player, sound: options.sound)
+                SitClock(player: player, showsBeat: options.sound.canHaveBeat && options.beatOn)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
             } else {
@@ -367,7 +368,7 @@ struct SummaryView: View {
 /// The open sit's screen: a slow ring for the set time, the time sat, and the breath when paced.
 struct SitClock: View {
     let player: SessionPlayer
-    let sound: SoundChoice
+    let showsBeat: Bool
 
     var body: some View {
         GeometryReader { geo in
@@ -393,8 +394,8 @@ struct SitClock: View {
                     }
                 }
                 .frame(width: side, height: side)
-                if sound.isBeat {
-                    Label(player.soundUsesHeadphones ? "Headphones: binaural beat" : "Speaker: beat without headphones",
+                if showsBeat {
+                    Label(player.soundUsesHeadphones ? "Headphones: quiet binaural beat" : "Speaker: quiet beat for speakers",
                           systemImage: player.soundUsesHeadphones ? "headphones" : "speaker.wave.2")
                         .font(.caption)
                         .foregroundStyle(.secondary)

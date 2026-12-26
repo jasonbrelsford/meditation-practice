@@ -109,6 +109,7 @@ enum Prefs {
     static let soundLevel = "soundLevel"
     static let lyingDown = "lyingDown"
     static let pathAllOpen = "pathAllOpen"
+    static let beat = "beatOn"
 }
 
 enum GuideVoice {
