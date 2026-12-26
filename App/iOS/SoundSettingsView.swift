@@ -33,7 +33,7 @@ struct SoundSettingsView: View {
             } header: {
                 Text("Sounds")
             } footer: {
-                Text("Turn on any mix. The sounds are made live on the phone, so they never loop. They start quietly and fade in over a few seconds.")
+                Text("Turn on any mix, before or during a sit. The sounds are made live on the phone, so they never loop, and each one fades in or out over a few seconds.")
             }
             Section {
                 LabeledContent("Level") {
@@ -41,7 +41,7 @@ struct SoundSettingsView: View {
                         .frame(maxWidth: 200)
                         .accessibilityLabel("Sound level")
                 }
-                Button("Back to the default: chord, heartbeat and 6 Hz beat") {
+                Button("Back to the default: chord, heartbeat, breath swell and 6 Hz beat") {
                     saved = SoundLayer.defaults.saved
                 }
             } footer: {
@@ -56,6 +56,7 @@ struct SoundSettingsView: View {
         let names = SoundLayer.allCases.filter { Set(saved: saved).contains($0) }.map { layer -> String in
             switch layer {
             case .heartbeat: return "heartbeat"
+            case .swell: return "breath swell"
             case .beat: return "6 Hz beat"
             default: return layer.label.lowercased()
             }

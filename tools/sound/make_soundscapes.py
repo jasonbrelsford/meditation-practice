@@ -296,3 +296,69 @@ def chord_default(seconds, heartbeat=True, beat_on=True):
     fade = int(6 * SR); ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
     mix[:fade] *= ramp[:, None]; mix[-fade:] *= ramp[::-1, None]
     return mix
+
+
+def follow_rates(seconds, heart=None, breath=None, baseline=None):
+    """Per-second heartbeat and swell rates, following the app's rules (App/Shared/Follow.swift).
+    heart and breath are functions of time in seconds returning a reading or None."""
+    import statistics, math
+    hr_rate, hr_recent, hr_good = 72.0, [], None
+    fb = (lambda b: max(3, b) if b <= 6 else max(6, 0.75 * b))
+    fallback = fb(baseline) if baseline and 2 <= baseline <= 30 else 6.0
+    br_rate, br_recent, br_good = fallback, [], None
+    out = []
+    for t in range(int(seconds) + 1):
+        h = heart(t) if heart else None
+        if h is not None and math.isfinite(h) and 35 <= h <= 200:
+            hr_recent = (hr_recent + [h])[-15:]; hr_good = t
+        elif hr_good is not None and t - hr_good > 60:
+            hr_recent = []
+        tg = 72.0 if not hr_recent else min(72, max(50, statistics.median(hr_recent) * 0.93))
+        if t: hr_rate += max(-0.05, min(0.05, tg - hr_rate))
+        b = breath(t) if breath else None
+        if b is not None and math.isfinite(b) and 2 <= b <= 30:
+            br_recent = (br_recent + [b])[-30:]; br_good = t
+        elif br_good is not None and t - br_good > 60:
+            br_recent = []
+        tb = fallback if not br_recent else fb(statistics.median(br_recent))
+        if t: br_rate += max(-0.02, min(0.02, tb - br_rate))
+        out.append((hr_rate, br_rate))
+    return np.array(out)
+
+
+def adaptive(seconds, rates, chord=True, heartbeat=True, swell=True, beat_on=True):
+    """The chord with a heartbeat pulse and breath swell whose rates change each second, as in the app."""
+    n = int(seconds * SR); t = np.arange(n) / SR
+    sec = np.minimum(t.astype(int), len(rates) - 1)
+    pulse = rates[sec, 0]; brate = rates[sec, 1]
+    detune = pulse / 120.0 if heartbeat else np.zeros(n)
+    breath_phase = np.cumsum(brate / 60.0) / SR % 1.0
+    share = 0.4
+    env = np.where(breath_phase < share, 0.5 - 0.5 * np.cos(np.pi * breath_phase / share),
+                   0.5 + 0.5 * np.cos(np.pi * (breath_phase - share) / (1 - share)))
+    sg = 1 - 0.37 * (1 - env) if swell else np.ones(n)
+    mix = np.zeros((n, 2))
+    if chord:
+        out = np.zeros((n, 2))
+        for k, f in enumerate([110.0, 164.8, 220.0, 277.2]):
+            sw = 0.55 + 0.45 * np.sin(2 * np.pi * t / (23 + 7 * k) + k)
+            for sign, pan in ((-1, 0.35), (1, 0.65)):
+                ph = np.cumsum(2 * np.pi * (f + sign * detune) / SR) + rng.uniform(0, 2 * np.pi)
+                s = (np.sin(ph) + 0.18 * np.sin(2 * ph)) * sw
+                out[:, 0] += s * (1 - pan); out[:, 1] += s * pan
+        out = norm_rms(out / 4, -34)
+        mix += out * sg[:, None]
+    elif heartbeat:
+        hp_ = np.cumsum(pulse / 60.0) / SR % 1.0
+        e = np.where(hp_ < 0.45, np.sin(np.pi * hp_ / 0.45), 0.0)
+        tone = np.sin(2 * np.pi * 98 * t) + 0.5 * np.sin(2 * np.pi * 196 * t) + 0.25 * np.sin(2 * np.pi * 294 * t)
+        h = tone * e * e * 0.036 * sg
+        mix += np.stack([h, h], 1)
+    if beat_on:
+        mix += norm_rms(beat(n, t, 180.0, 6.0, 1.0), -46)
+    for c in range(2):
+        mix[:, c] = lp(hp(mix[:, c], 70), 7000, 1)
+    mix = norm_rms(mix, -30)
+    fade = int(6 * SR); ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade))
+    mix[:fade] *= ramp[:, None]; mix[-fade:] *= ramp[::-1, None]
+    return mix

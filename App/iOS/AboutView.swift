@@ -28,6 +28,7 @@ struct AboutView: View {
 
             Section("Background sounds") {
                 Text("The sounds are made live on the phone, so they never loop. Each one has its own switch under Background sound. By default you hear a soft chord with a gentle heartbeat-like pulse (its notes are tuned a hair apart, so it pulses about 72 times a minute), and far underneath it a very quiet 6 Hz beat: binaural in headphones, a version for speakers without them.")
+                Text("The chord also swells gently at a slow breathing pace, 6 times a minute to start. With your Apple Watch on, the heartbeat pulse settles slowly a little below your heart rate, never above 72 a minute. When Orbit can follow your breathing, the swell starts a bit slower than you breathe and eases toward 6, never faster than you. These are for comfort only: they don't measure, treat or change anything about your health.")
                 Text("Studies on beats are mixed: some find small drops in anxiety, and brain recordings mostly don't show the brain following the beat. No study we found shows that water drops or other nature sounds deepen meditation. Treat every sound as something you may or may not like, and rate your sits: Your patterns shows which sounds go with your better ones.")
                 Text("Keep the volume low. Don't use them while driving or operating anything. If you have epilepsy, a hearing condition or a heart condition, check with your doctor first.")
             }

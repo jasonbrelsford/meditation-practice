@@ -118,7 +118,7 @@ struct PracticePatterns {
 
     /// The background sound layers, as saved with each sit (like "chord+heartbeat+beat").
     static let layerNames: [(String, String)] = [
-        ("chord", "chord"), ("heartbeat", "heartbeat pulse"), ("beat", "6 Hz beat"), ("waves", "waves"),
+        ("chord", "chord"), ("heartbeat", "heartbeat pulse"), ("swell", "breath swell"), ("beat", "6 Hz beat"), ("waves", "waves"),
         ("rain", "light rain"), ("drops", "drops in a bucket"), ("bowls", "bowls"), ("wind", "wind"),
         ("hum", "low hum"), ("breath", "breath pacer"),
     ]

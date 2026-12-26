@@ -384,7 +384,7 @@ final class PracticeTests: XCTestCase {
     }
 
     func testSoundLayersSaveAndLoad() {
-        XCTAssertEqual(SoundLayer.defaults.saved, "chord+heartbeat+beat")
+        XCTAssertEqual(SoundLayer.defaults.saved, "chord+heartbeat+swell+beat")
         XCTAssertEqual(Set<SoundLayer>(saved: "beat+chord+nonsense"), [.chord, .beat])
         XCTAssertTrue(Set<SoundLayer>(saved: "journey").isEmpty, "An older single sound choice isn't carried over")
     }
@@ -395,5 +395,82 @@ final class PracticeTests: XCTestCase {
             XCTAssertTrue(ids.contains(id), "\(id) should have every line in the app")
         }
         XCTAssertNotNil(VoicePlayer.resolve(""), "Someone who never picked a voice gets a recorded one")
+    }
+
+    // MARK: - Heartbeat and breath swell following the body
+
+    private func runHeart(_ follower: inout HeartbeatFollower, _ reading: Double?, from start: Double, seconds: Int) {
+        for t in 0..<seconds { follower.update(heartRate: reading, now: start + Double(t)) }
+    }
+
+    func testHeartbeatStaysAt72WithNoReadings() {
+        var f = HeartbeatFollower()
+        runHeart(&f, nil, from: 0, seconds: 600)
+        XCTAssertEqual(f.rate, 72, accuracy: 0.001)
+    }
+
+    func testHeartbeatSettlesSlowlyALittleBelowTheHeart() {
+        var f = HeartbeatFollower()
+        runHeart(&f, 66, from: 0, seconds: 30)
+        XCTAssertGreaterThan(f.rate, 70, "It changes too slowly to notice")
+        runHeart(&f, 66, from: 30, seconds: 600)
+        XCTAssertEqual(f.rate, 66 * 0.93, accuracy: 0.1)
+    }
+
+    func testHeartbeatNeverSpeedsUpPast72() {
+        var f = HeartbeatFollower()
+        runHeart(&f, 130, from: 0, seconds: 600)
+        XCTAssertEqual(f.rate, 72, accuracy: 0.001)
+    }
+
+    func testHeartbeatIgnoresBadAndNoisyReadings() {
+        var f = HeartbeatFollower()
+        for t in 0..<900 {
+            // Mostly 62, with every fourth reading wild or impossible.
+            let reading: Double? = t % 4 == 0 ? [0, 250, 140, .nan][(t / 4) % 4] : 62
+            f.update(heartRate: reading, now: Double(t))
+        }
+        XCTAssertEqual(f.rate, 62 * 0.93, accuracy: 0.2)
+    }
+
+    func testHeartbeatHoldsThenDriftsBackWhenReadingsStop() {
+        var f = HeartbeatFollower()
+        runHeart(&f, 60, from: 0, seconds: 600)
+        let settled = f.rate
+        runHeart(&f, nil, from: 600, seconds: 50)
+        XCTAssertEqual(f.rate, settled, accuracy: 0.001, "Holds the last value for a minute")
+        runHeart(&f, nil, from: 650, seconds: 600)
+        XCTAssertEqual(f.rate, 72, accuracy: 0.001)
+    }
+
+    func testBreathSwellDefaultsAndBaseline() {
+        XCTAssertEqual(BreathSwellFollower().rate, 6)
+        XCTAssertEqual(BreathSwellFollower(baseline: 12).rate, 9, "Three quarters of the counted rate")
+        XCTAssertEqual(BreathSwellFollower(baseline: 5).rate, 5, "Never faster than someone already breathing slowly")
+        XCTAssertEqual(BreathSwellFollower(baseline: 7).rate, 6)
+        XCTAssertEqual(BreathSwellFollower(baseline: 90).rate, 6, "An impossible baseline is ignored")
+    }
+
+    func testBreathSwellFollowsAndEasesTowardSix() {
+        var f = BreathSwellFollower()
+        for t in 0..<600 { f.update(breathsPerMinute: 14, now: Double(t)) }
+        XCTAssertEqual(f.rate, 10.5, accuracy: 0.01)
+        // As the breathing slows, the swell follows it down, but no lower than 6.
+        for t in 600..<1200 { f.update(breathsPerMinute: 7, now: Double(t)) }
+        XCTAssertEqual(f.rate, 6, accuracy: 0.01)
+        for t in 1200..<1800 { f.update(breathsPerMinute: 4.5, now: Double(t)) }
+        XCTAssertEqual(f.rate, 4.5, accuracy: 0.01)
+        for t in 1800..<2400 { f.update(breathsPerMinute: 0, now: Double(t)) }
+        XCTAssertEqual(f.rate, 6, accuracy: 0.01, "Bad readings are ignored, then it drifts back to the default")
+    }
+
+    func testBreathSwellChangesSlowly() {
+        var f = BreathSwellFollower()
+        for t in 0..<10 { f.update(breathsPerMinute: 20, now: Double(t)) }
+        XCTAssertLessThan(f.rate, 6.25)
+    }
+
+    func testEveryLayerCanPlayAlone() {
+        XCTAssertTrue(SoundLayer.allCases.allSatisfy { !$0.needsChord })
     }
 }

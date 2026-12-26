@@ -7,6 +7,10 @@ struct SessionView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(WatchLink.self) private var watch
     @AppStorage(Prefs.naming) private var naming: PointNaming = .traditional
+    @AppStorage(Prefs.soundLayers) private var soundLayers = SoundLayer.defaults.saved
+    @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
+    @AppStorage("breathTestResultsV2") private var breathTests = ""
+    @State private var showSounds = false
 
     @State private var player: SessionPlayer
     @State private var body_: BodySensor
@@ -35,7 +39,7 @@ struct SessionView: View {
         VStack(spacing: 16) {
             header
             if player.practice.isSit {
-                SitClock(player: player, showsBeat: options.layers.contains(.beat))
+                SitClock(player: player, showsBeat: player.layers.contains(.beat))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
             } else {
@@ -72,6 +76,7 @@ struct SessionView: View {
         }
         .padding(.vertical)
         .onAppear {
+            player.setBreathBaseline(lastCountedBreathing)
             player.start()
             body_.start()
             head.start()
@@ -82,8 +87,11 @@ struct SessionView: View {
             head.stop()
         }
         .onReceive(coachClock) { _ in
+            followBody()
             checkCoach()
         }
+        .onChange(of: soundLayers) { _, saved in player.setLayers(Set(saved: saved)) }
+        .onChange(of: soundLevel) { _, level in player.setSoundLevel(level) }
         .onChange(of: player.isFinished) { _, finished in
             if finished { showSummary = true }
         }
@@ -118,7 +126,26 @@ struct SessionView: View {
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
             Spacer()
-            Color.clear.frame(width: 40, height: 40)
+            Button {
+                showSounds = true
+            } label: {
+                Image(systemName: "speaker.wave.2")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .padding(10)
+            }
+            .accessibilityLabel("Background sound")
+            .sheet(isPresented: $showSounds) {
+                NavigationStack {
+                    SoundSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showSounds = false }
+                            }
+                        }
+                }
+                .presentationDetents([.medium, .large])
+            }
         }
         .overlay(alignment: .bottom) {
             ProgressView(value: player.totalProgress)
@@ -172,6 +199,24 @@ struct SessionView: View {
         .padding(.bottom, 8)
     }
 
+    /// Your own breathing rate from your last breathing test (the breaths you counted in two minutes).
+    private var lastCountedBreathing: Double? {
+        guard let data = breathTests.data(using: .utf8),
+              let last = try? JSONDecoder().decode([BreathTestResult].self, from: data).last,
+              last.yours > 0 else { return nil }
+        return Double(last.yours) / 2
+    }
+
+    /// Let the heartbeat pulse and breath swell follow the body: the Watch for heart rate, and the
+    /// phone on the belly (or the Watch) for breathing.
+    private func followBody() {
+        let heart = watch.isLive ? watch.heartRate : nil
+        var breath: Double?
+        if body_.breathQuality == .good { breath = body_.breathsPerMinute }
+        if breath == nil, watch.isLive { breath = watch.wristBreathsPerMinute }
+        player.follow(heartRate: heart, breathsPerMinute: breath)
+    }
+
     private func checkCoach() {
         guard player.hasStarted, !player.isPaused, !player.isFinished else { return }
         if startHeartRate == nil, watch.isLive, player.totalElapsed > 20 {
@@ -216,7 +261,7 @@ struct SessionView: View {
             note: note,
             rating: rating,
             guidance: options.guidance?.rawValue ?? "",
-            sound: options.layers.saved,
+            sound: player.layersPlayed.saved,
             lyingDown: options.lyingDown,
             pathStage: player.practice.pathStage,
             setSeconds: player.practice.totalSeconds
