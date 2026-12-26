@@ -2,13 +2,14 @@ import AVFoundation
 
 /// One layer of the background sound. Each can be turned on or off on its own, and they mix together.
 enum SoundLayer: String, CaseIterable, Codable, Identifiable {
-    case chord, heartbeat, beat, waves, rain, drops, bowls, wind, hum, breath
+    case chord, heartbeat, swell, beat, waves, rain, drops, bowls, wind, hum, breath
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .chord: return "Chord"
         case .heartbeat: return "Heartbeat pulse in the chord"
+        case .swell: return "Breath swell"
         case .beat: return "6 Hz beat (headphones or speaker)"
         case .waves: return "Waves"
         case .rain: return "Light rain"
@@ -23,7 +24,8 @@ enum SoundLayer: String, CaseIterable, Codable, Identifiable {
     var note: String {
         switch self {
         case .chord: return "A soft, warm chord of four notes that swell slowly."
-        case .heartbeat: return "The chord's notes are tuned a hair apart, so it pulses gently, about 72 times a minute. Off, the chord holds steady."
+        case .heartbeat: return "The chord's notes are tuned a hair apart, so it pulses gently, about 72 times a minute. With your Apple Watch on, it settles slowly a little below your own heart rate, never above 72. Off, the chord holds steady."
+        case .swell: return "The chord grows a little louder and softer at a slow breathing pace, 6 times a minute to start. When Orbit can follow your breathing, it starts a bit slower than you breathe and eases toward 6. It never runs faster than you breathe."
         case .beat: return "A very quiet tone far underneath, pulsing six times a second: binaural in headphones, a version for speakers without them. Not the heartbeat pulse."
         case .waves: return "Slow waves about every ten seconds."
         case .rain: return "Very light rain, heard from outdoors."
@@ -36,10 +38,10 @@ enum SoundLayer: String, CaseIterable, Codable, Identifiable {
     }
 
     /// The layers a new or updated app starts with: the chord with its heartbeat pulse, and the quiet beat under it.
-    static let defaults: Set<SoundLayer> = [.chord, .heartbeat, .beat]
+    static let defaults: Set<SoundLayer> = [.chord, .heartbeat, .swell, .beat]
 
     /// The layers that only make sense with the chord on.
-    var needsChord: Bool { self == .heartbeat }
+    var needsChord: Bool { self == .heartbeat || self == .swell }
 }
 
 extension Set where Element == SoundLayer {
@@ -95,6 +97,23 @@ final class Soundscape {
     }
 
     /// Called every tick: no bowl in the half minute before the end bell, so the two can't be confused.
+    /// The heartbeat pulse and breath swell rates, a minute, from the followers.
+    func follow(pulse: Double, swell: Double) {
+        state.pulseRate = pulse
+        state.swellRate = swell
+    }
+
+    /// While a step guides the breath on screen, the swell and pacer keep in step with it:
+    /// `phase` is where in the breath the guide is now, from 0 to 1, breathing in for the first `share`.
+    func lockBreath(rate: Double, share: Double, phase: Double) {
+        state.lockRate = rate
+        state.lockShare = share
+        state.lockPhase = phase
+        state.locked = true
+    }
+
+    func unlockBreath() { state.locked = false }
+
     func setTimeLeft(_ secondsLeft: Double) {
         if secondsLeft > 0 && secondsLeft < 30 { state.holdBowls(seconds: 2) }
     }
@@ -163,6 +182,18 @@ final class SynthState: @unchecked Sendable {
     var binaural = false
     var inhale: Double = 4
     var exhale: Double = 6
+    /// Heartbeat pulses a minute (the chord's partials sit pulse/120 Hz either side of each note).
+    var pulseRate: Double = 72
+    /// Breath swells a minute.
+    var swellRate: Double = 6
+    // A guided breath on screen, which the swell follows when set.
+    var locked = false
+    var lockRate: Double = 6
+    var lockShare: Double = 0.4
+    var lockPhase: Double = 0
+
+    private var breathPhase: Double = 0
+    private var detune: Double = 0.6
 
     private var sampleRate: Double = 44_100
     private var dt: Double = 1 / 44_100
@@ -307,7 +338,7 @@ final class SynthState: @unchecked Sendable {
 
     private func chord(heartbeat: Bool) -> (Float, Float) {
         var l: Double = 0, r: Double = 0
-        let detune = heartbeat ? 0.6 : 0
+        let detune = heartbeat ? self.detune : 0
         for (k, f) in chordNotes.enumerated() {
             let swell = 0.55 + 0.45 * sin(2 * .pi * time / (23 + 7 * Double(k)) + Double(k))
             for j in 0..<2 {
@@ -411,12 +442,16 @@ final class SynthState: @unchecked Sendable {
         return (s, s)
     }
 
-    private func breathPacer() -> Float {
-        let cycle = inhale + exhale
-        let phase = time.truncatingRemainder(dividingBy: cycle)
-        let env = phase < inhale
-            ? 0.5 - 0.5 * cos(.pi * phase / inhale)
-            : 0.5 + 0.5 * cos(.pi * (phase - inhale) / exhale)
+    /// How far into the breath, 0 at empty, 1 at full: up over the in-breath share, down over the rest.
+    private func breathEnvelope(share: Double) -> Double {
+        let p = breathPhase
+        return p < share
+            ? 0.5 - 0.5 * cos(.pi * p / share)
+            : 0.5 + 0.5 * cos(.pi * (p - share) / (1 - share))
+    }
+
+    private func breathPacer(share: Double) -> Float {
+        let env = breathEnvelope(share: share)
         let tone = (sin(2 * .pi * 110 * time) + 0.4 * sin(2 * .pi * 165 * time)) / 1.4
         return Float(tone * env) * 0.03
     }
@@ -434,6 +469,21 @@ final class SynthState: @unchecked Sendable {
         let humOn = layers.contains(.hum), wavesOn = layers.contains(.waves), rainOn = layers.contains(.rain)
         let windOn = layers.contains(.wind), bowlsOn = layers.contains(.bowls)
         let breathOn = layers.contains(.breath), beatOn = layers.contains(.beat)
+        let swellOn = layers.contains(.swell)
+        // The heartbeat and breath rates change slowly, so they're read once per buffer.
+        detune = max(0.3, min(0.75, pulseRate / 120))
+        let breathRate = locked ? lockRate : max(2, min(30, swellRate))
+        let share = locked ? max(0.2, min(0.8, lockShare)) : inhale / max(inhale + exhale, 0.1)
+        if locked {
+            // Keep in step with the guide on screen: its phase moves on with time, and ours is
+            // nudged toward it a little each buffer, so it catches up without a jump.
+            lockPhase = (lockPhase + Double(frames) * dt * lockRate / 60).truncatingRemainder(dividingBy: 1)
+            var error = lockPhase - breathPhase
+            if error > 0.5 { error -= 1 } else if error < -0.5 { error += 1 }
+            breathPhase = (breathPhase + error * 0.03 + 1).truncatingRemainder(dividingBy: 1)
+        }
+        // The swell takes about 4 dB off the chord at the bottom of the breath.
+        let swellDepth = 0.37
         dropsOn = layers.contains(.drops)
         // The heartbeat is a pulse in the chord, so on its own it makes no sound.
         let anyOn = chordOn || humOn || wavesOn || rainOn || windOn || bowlsOn || breathOn || beatOn || dropsOn
@@ -454,7 +504,9 @@ final class SynthState: @unchecked Sendable {
                 if chordOn {
                     let (pl, pr) = chord(heartbeat: heartbeat)
                     chordPower += slow * ((pl * pl + pr * pr) / 2 - chordPower)
-                    let g = 0.02 / max(chordPower, 1e-8).squareRoot()
+                    var g = 0.02 / max(chordPower, 1e-8).squareRoot()
+                    // After the level is held steady, so the steadying doesn't flatten the swell.
+                    if swellOn { g *= Float(1 - swellDepth * (1 - breathEnvelope(share: share))) }
                     l += pl * g; r += pr * g
                 }
                 if humOn {
@@ -495,7 +547,7 @@ final class SynthState: @unchecked Sendable {
                     l += bl; r += br
                 }
                 if breathOn {
-                    let b = breathPacer()
+                    let b = breathPacer(share: share)
                     l += b; r += b
                 }
                 if beatOn {
@@ -506,6 +558,8 @@ final class SynthState: @unchecked Sendable {
             left[i] = max(-0.9, min(0.9, l * gain))
             right[i] = max(-0.9, min(0.9, r * gain))
             time += dt
+            breathPhase += dt * breathRate / 60
+            if breathPhase >= 1 { breathPhase -= 1 }
         }
         // Keep the clock small in very long sessions so phases stay precise.
         if time > 7200 {
