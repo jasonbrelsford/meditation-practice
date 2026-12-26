@@ -93,6 +93,7 @@ struct HomeView: View {
 
                 Section {
                     NavigationLink("Background sound") { SoundSettingsView() }
+                    NavigationLink("Voice commands") { VoiceCommandsView() }
                     NavigationLink("About this practice and safety") { AboutView() }
                 }
             }

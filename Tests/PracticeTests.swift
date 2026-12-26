@@ -555,4 +555,48 @@ final class PracticeTests: XCTestCase {
     func testEveryLayerCanPlayAlone() {
         XCTAssertTrue(SoundLayer.allCases.allSatisfy { !$0.needsChord })
     }
+
+    // MARK: - Voice commands
+
+    func testVoiceCommandsReadNaturalPhrases() {
+        let cases: [(String, VoiceCommand?)] = [
+            ("Slower", .slower), ("slow it down please", .slower), ("deeper", .deeper),
+            ("quieter", .quieter), ("it's too loud", .quieter), ("louder", .louder),
+            ("quiet", .stopTalking), ("stop talking", .stopTalking),
+            ("I don't want that", .dislike), ("I don’t like that", .dislike), ("undo", .dislike),
+            ("I like that", .like), ("that's nice", .like),
+            ("more rain", .more("rain")), ("less of the chord", .less("chord")),
+            ("turn off the drops", .less("drops")), ("heart beat off", .less("heartbeat")),
+            ("end the sit", .end), ("I'm done", .end),
+        ]
+        for (phrase, expected) in cases {
+            XCTAssertEqual(VoiceCommand.parse(phrase), expected, phrase)
+        }
+    }
+
+    func testOrdinaryTalkAndMurmursDoNothing() {
+        for phrase in ["", "mm", "hmm hmm", "okay", "what time is it", "I was thinking about work today",
+                       "the dog wants to go out now really", "quieter now than before I think maybe yes"] {
+            XCTAssertNil(VoiceCommand.parse(phrase), phrase)
+        }
+    }
+
+    func testFeedbackMutesAGuideLineUntilLiked() {
+        var json = ""
+        json = VoiceFeedbackStore.adding(VoiceFeedback(date: .now, change: "Guide line", kind: "coach:breath", liked: false), to: json)
+        XCTAssertEqual(VoiceFeedbackStore.mutedCoachKinds(json), ["breath"])
+        json = VoiceFeedbackStore.adding(VoiceFeedback(date: .now.addingTimeInterval(1), change: "Guide line", kind: "coach:breath", liked: true), to: json)
+        XCTAssertTrue(VoiceFeedbackStore.mutedCoachKinds(json).isEmpty)
+    }
+
+    func testMutedCoachLineIsNeverSaid() {
+        var coach = Coach()
+        coach.restingHeartRate = 62
+        coach.muted = ["heart", "breath"]
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        for t in 0..<3600 {
+            let r = Coach.Reading(sessionElapsed: Double(t), phase: .rest, stillness: 0.9, breathsPerMinute: 15, heartRate: 84)
+            XCTAssertNil(coach.evaluate(r, now: start.addingTimeInterval(Double(t))))
+        }
+    }
 }

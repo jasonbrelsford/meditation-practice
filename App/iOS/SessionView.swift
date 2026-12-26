@@ -11,6 +11,12 @@ struct SessionView: View {
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
     @AppStorage("breathTestResultsV2") private var breathTests = ""
     @State private var showSounds = false
+    @AppStorage(Prefs.voiceCommands) private var voiceCommandsOn = false
+    @AppStorage(Prefs.voiceFeedback) private var voiceFeedback = ""
+    @State private var listener = VoiceListener()
+    /// The last change Orbit made, and how to undo it, for "I don't want that".
+    @State private var lastChange: (words: String, kind: String, undo: (() -> Void)?)?
+    @State private var batteryStart: Double?
 
     @State private var player: SessionPlayer
     @State private var body_: BodySensor
@@ -28,7 +34,8 @@ struct SessionView: View {
         self.options = options
         _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn,
                                                   guideVoice: VoicePlayer.resolve(options.guideVoice),
-                                                  layers: options.layers, soundLevel: options.soundLevel))
+                                                  layers: options.layers, soundLevel: options.soundLevel,
+                                                  listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands)))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         var coach = Coach()
         coach.enabled = options.coachOn
@@ -78,11 +85,20 @@ struct SessionView: View {
         .onAppear {
             player.setBreathBaseline(lastCountedBreathing)
             coach.restingHeartRate = pastRestingHeartRate()
+            coach.muted = VoiceFeedbackStore.mutedCoachKinds(voiceFeedback)
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            batteryStart = Self.battery()
+            if player.listens {
+                listener.isOrbitSpeaking = { [player] in player.isSpeaking }
+                listener.onCommand = { handle($0) }
+                listener.start()
+            }
             player.start()
             body_.start()
             head.start()
         }
         .onDisappear {
+            listener.stop()
             player.stop()
             body_.stop()
             head.stop()
@@ -105,6 +121,7 @@ struct SessionView: View {
                 breathsPerMinute: body_.averageBreathsPerMinute,
                 startHeartRate: startHeartRate,
                 endHeartRate: watch.isLive ? watch.heartRate : nil,
+                battery: batteryStart.flatMap { start in Self.battery().map { (start: start, end: $0) } },
                 onSave: { note, rating in save(note: note, rating: rating) },
                 onClose: { dismiss() }
             )
@@ -245,6 +262,64 @@ struct SessionView: View {
         if let line = coach.evaluate(reading) {
             lastCoachLine = line.text
             player.say(clip: line.clip)
+            lastChange = ("Guide line: \(line.text)", "coach:\(line.kind)", nil)
+        }
+    }
+
+    private static func battery() -> Double? {
+        let level = UIDevice.current.batteryLevel
+        return level >= 0 ? Double(level) : nil
+    }
+
+    /// Acts on a voice command, confirming with a soft tone rather than words.
+    private func handle(_ command: VoiceCommand) {
+        func changed(_ words: String, _ kind: String, undo: @escaping () -> Void) {
+            lastChange = (words, kind, undo)
+            player.chime(rising: true)
+        }
+        switch command {
+        case .slower, .faster:
+            let step: Double = command == .slower ? -1 : 1
+            if player.nudgeSwell(by: step) {
+                changed(command == .slower ? "Breath swell slowed" : "Breath swell quickened",
+                        command == .slower ? "slower" : "faster") { _ = player.nudgeSwell(by: -step) }
+            } else { player.chime(rising: false) }
+        case .deeper:
+            let before = player.swellDepth
+            player.setSwellDepth(before + 0.1)
+            changed("Breath swell deepened", "deeper") { player.setSwellDepth(before) }
+        case .quieter, .louder:
+            let before = soundLevel
+            soundLevel = max(0.05, min(1, soundLevel * (command == .quieter ? 0.75 : 1.33)))
+            changed(command == .quieter ? "Sound turned down" : "Sound turned up",
+                    command == .quieter ? "quieter" : "louder") { soundLevel = before }
+        case .more(let id), .less(let id):
+            guard let layer = SoundLayer(rawValue: id) else { return }
+            let on = { if case .more = command { return true }; return false }()
+            var set = Set<SoundLayer>(saved: soundLayers)
+            let before = soundLayers
+            if on { set.insert(layer) } else { set.remove(layer) }
+            soundLayers = set.saved
+            changed("\(layer.label) \(on ? "on" : "off")", "\(on ? "more" : "less"):\(id)") { soundLayers = before }
+        case .stopTalking:
+            coach.enabled = false
+            player.hush()
+            changed("Guide quiet for this sit", "quiet") { coach.enabled = player.practice.allowsCoaching }
+        case .dislike:
+            guard let last = lastChange else { player.chime(rising: false); return }
+            last.undo?()
+            voiceFeedback = VoiceFeedbackStore.adding(
+                VoiceFeedback(date: .now, change: last.words, kind: last.kind, liked: false), to: voiceFeedback)
+            if last.kind.hasPrefix("coach:") { coach.muted.insert(String(last.kind.dropFirst(6))) }
+            lastChange = nil
+            player.chime(rising: false)
+        case .like:
+            guard let last = lastChange else { return }
+            voiceFeedback = VoiceFeedbackStore.adding(
+                VoiceFeedback(date: .now, change: last.words, kind: last.kind, liked: true), to: voiceFeedback)
+            player.chime(rising: true)
+        case .end:
+            endEarly()
         }
     }
 
@@ -274,7 +349,9 @@ struct SessionView: View {
             sound: player.layersPlayed.saved,
             lyingDown: options.lyingDown,
             pathStage: player.practice.pathStage,
-            setSeconds: player.practice.totalSeconds
+            setSeconds: player.practice.totalSeconds,
+            batteryStart: batteryStart,
+            batteryEnd: Self.battery()
         ))
     }
 
@@ -361,6 +438,7 @@ struct SummaryView: View {
     let breathsPerMinute: Double?
     let startHeartRate: Double?
     let endHeartRate: Double?
+    var battery: (start: Double, end: Double)?
     let onSave: (String, Int) -> Void
     let onClose: () -> Void
 
@@ -384,6 +462,9 @@ struct SummaryView: View {
                     }
                     if let startHeartRate, let endHeartRate {
                         LabeledContent("Heart rate", value: "\(Int(startHeartRate)) → \(Int(endHeartRate))")
+                    }
+                    if let battery {
+                        LabeledContent("Battery", value: "\(Int((battery.start * 100).rounded()))% → \(Int((battery.end * 100).rounded()))%")
                     }
                 } footer: {
                     Text("These describe the body, not the meditation. A restless day still counts.")

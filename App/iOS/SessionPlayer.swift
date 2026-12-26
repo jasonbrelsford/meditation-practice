@@ -43,8 +43,15 @@ final class SessionPlayer {
 
     static let tick: Double = 0.1
 
+    /// True while voice commands listen, which needs the microphone open beside the sound.
+    let listens: Bool
+    /// Changes from voice commands: the swell's rate offset (breaths a minute) and depth.
+    private(set) var swellOffset: Double = 0
+    private(set) var swellDepth: Double = 0.37
+
     init(practice: Practice, voiceOn: Bool, bellOn: Bool, guideVoice: String? = nil,
-         layers: Set<SoundLayer> = [], soundLevel: Double = 0.35) {
+         layers: Set<SoundLayer> = [], soundLevel: Double = 0.35, listens: Bool = false) {
+        self.listens = listens
         self.practice = practice
         self.voiceOn = voiceOn
         self.bellOn = bellOn
@@ -67,9 +74,29 @@ final class SessionPlayer {
         heartFollower.update(heartRate: heartRate, now: now)
         breathFollower.update(breathsPerMinute: breathsPerMinute, now: now)
         pulseRate = heartFollower.rate
-        swellRate = breathFollower.rate
+        swellRate = max(2, min(30, breathFollower.rate + swellOffset))
         soundscape.follow(pulse: pulseRate, swell: swellRate)
     }
+
+    /// Voice command changes. Each returns false when it's already as far as it goes.
+    func nudgeSwell(by breaths: Double) -> Bool {
+        let next = max(-4, min(4, swellOffset + breaths))
+        guard next != swellOffset, breathFollower.rate + next >= 2 else { return false }
+        swellOffset = next
+        return true
+    }
+
+    func setSwellDepth(_ depth: Double) {
+        swellDepth = max(0, min(0.6, depth))
+        soundscape.setSwellDepth(swellDepth)
+    }
+
+    func chime(rising: Bool) { soundscape.chime(rising: rising) }
+
+    /// The guide stops speaking: anything playing now stops.
+    func hush() { voice.stop() }
+
+    var isSpeaking: Bool { voice.isPlaying }
 
     /// Change the background sounds during the sit; each fades in or out over a few seconds.
     func setLayers(_ layers: Set<SoundLayer>) {
@@ -109,7 +136,14 @@ final class SessionPlayer {
         guard !hasStarted else { return }
         hasStarted = true
         let audio = AVAudioSession.sharedInstance()
-        try? audio.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
+        if listens {
+            // Recording beside playback. A2DP keeps Bluetooth headphones on their good playback
+            // route (the microphone is then the phone's own), and the speaker stays the speaker.
+            try? audio.setCategory(.playAndRecord, mode: .default,
+                                   options: [.mixWithOthers, .duckOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+        } else {
+            try? audio.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
+        }
         try? audio.setActive(true)
         UIApplication.shared.isIdleTimerDisabled = true
         soundscape.start()
