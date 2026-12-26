@@ -31,6 +31,15 @@ final class SessionPlayer {
     @ObservationIgnored private let soundscape: Soundscape
     @ObservationIgnored private let bell = Bell()
     @ObservationIgnored private let haptics = UIImpactFeedbackGenerator(style: .soft)
+    @ObservationIgnored private var heartFollower = HeartbeatFollower()
+    @ObservationIgnored private var breathFollower = BreathSwellFollower()
+    /// The background sounds playing now, and how long each has played, for the sit's record.
+    private(set) var layers: Set<SoundLayer>
+    @ObservationIgnored private var layerSeconds: [SoundLayer: Double] = [:]
+    @ObservationIgnored private var playedSeconds: Double = 0
+    /// The heartbeat pulse and breath swell rates now, a minute.
+    private(set) var pulseRate = HeartbeatFollower.defaultRate
+    private(set) var swellRate = BreathSwellFollower.defaultRate
 
     static let tick: Double = 0.1
 
@@ -42,6 +51,38 @@ final class SessionPlayer {
         self.voice = VoicePlayer(voice: guideVoice)
         let pace = practice.steps.first(where: { $0.pace != nil })?.pace ?? .settling
         self.soundscape = Soundscape(layers: layers, level: soundLevel, inhale: pace.inhale, exhale: pace.exhale)
+        self.layers = layers
+    }
+
+    /// Start the breath swell from the wearer's own breathing, counted in their last breathing test.
+    func setBreathBaseline(_ breathsPerMinute: Double?) {
+        breathFollower = BreathSwellFollower(baseline: breathsPerMinute)
+        swellRate = breathFollower.rate
+        soundscape.follow(pulse: pulseRate, swell: swellRate)
+    }
+
+    /// Feed the latest heart and breathing readings (nil when there are none); called every second.
+    func follow(heartRate: Double?, breathsPerMinute: Double?) {
+        let now = Date().timeIntervalSinceReferenceDate
+        heartFollower.update(heartRate: heartRate, now: now)
+        breathFollower.update(breathsPerMinute: breathsPerMinute, now: now)
+        pulseRate = heartFollower.rate
+        swellRate = breathFollower.rate
+        soundscape.follow(pulse: pulseRate, swell: swellRate)
+    }
+
+    /// Change the background sounds during the sit; each fades in or out over a few seconds.
+    func setLayers(_ layers: Set<SoundLayer>) {
+        self.layers = layers
+        soundscape.setLayers(layers)
+    }
+
+    func setSoundLevel(_ level: Double) { soundscape.setLevel(level) }
+
+    /// The sounds that played for at least half of the sit, saved like "chord+heartbeat".
+    var layersPlayed: Set<SoundLayer> {
+        guard playedSeconds > 0 else { return layers }
+        return Set(layerSeconds.filter { $0.value >= playedSeconds / 2 }.map(\.key))
     }
 
     /// Whether a beat sound is playing as binaural beats (headphones) rather than on the speaker.
@@ -137,11 +178,23 @@ final class SessionPlayer {
         guard hasStarted, !isPaused, !isFinished, dt > 0 else { return }
         if isOvertime {
             overtime += dt
+            playedSeconds += dt
+            for layer in layers { layerSeconds[layer, default: 0] += dt }
             return
         }
         stepElapsed += dt
         totalElapsed += dt
+        playedSeconds += dt
+        for layer in layers { layerSeconds[layer, default: 0] += dt }
         soundscape.setTimeLeft(remaining)
+        // While a step guides the breath on screen, the swell and pacer keep in step with it.
+        if let pace = step.pace {
+            let cycle = pace.inhale + pace.exhale
+            let phase = stepElapsed.truncatingRemainder(dividingBy: cycle) / cycle
+            soundscape.lockBreath(rate: 60 / cycle, share: pace.inhale / cycle, phase: phase)
+        } else {
+            soundscape.unlockBreath()
+        }
         if stepElapsed >= step.seconds {
             moveTo(stepIndex + 1)
         }

@@ -24,8 +24,8 @@ enum SoundLayer: String, CaseIterable, Codable, Identifiable {
     var note: String {
         switch self {
         case .chord: return "A soft, warm chord of four notes that swell slowly."
-        case .heartbeat: return "The chord's notes are tuned a hair apart, so it pulses gently, about 72 times a minute. With your Apple Watch on, it settles slowly a little below your own heart rate, never above 72. Off, the chord holds steady."
-        case .swell: return "The chord grows a little louder and softer at a slow breathing pace, 6 times a minute to start. When Orbit can follow your breathing, it starts a bit slower than you breathe and eases toward 6. It never runs faster than you breathe."
+        case .heartbeat: return "The chord's notes are tuned a hair apart, so it pulses gently, about 72 times a minute. With your Apple Watch on, it settles slowly a little below your own heart rate, never above 72. Off, the chord holds steady. With the chord off, it plays as a soft, low pulse of its own."
+        case .swell: return "The chord grows a little louder and softer at a slow breathing pace, 6 times a minute to start. When Orbit can follow your breathing, it starts a bit slower than you breathe and eases toward 6. It never runs faster than you breathe. With the chord off, it swells the other steady sounds instead."
         case .beat: return "A very quiet tone far underneath, pulsing six times a second: binaural in headphones, a version for speakers without them. Not the heartbeat pulse."
         case .waves: return "Slow waves about every ten seconds."
         case .rain: return "Very light rain, heard from outdoors."
@@ -40,8 +40,8 @@ enum SoundLayer: String, CaseIterable, Codable, Identifiable {
     /// The layers a new or updated app starts with: the chord with its heartbeat pulse, and the quiet beat under it.
     static let defaults: Set<SoundLayer> = [.chord, .heartbeat, .swell, .beat]
 
-    /// The layers that only make sense with the chord on.
-    var needsChord: Bool { self == .heartbeat || self == .swell }
+    /// Every layer can play on its own (the heartbeat and swell have their own sound without the chord).
+    var needsChord: Bool { false }
 }
 
 extension Set where Element == SoundLayer {
@@ -114,6 +114,11 @@ final class Soundscape {
 
     func unlockBreath() { state.locked = false }
 
+    /// Change the sounds while playing: each one fades in or out over about three seconds.
+    func setLayers(_ layers: Set<SoundLayer>) { state.layers = layers }
+
+    func setLevel(_ level: Double) { state.targetGain = Float(max(0, min(1, level))) * 2.5 }
+
     func setTimeLeft(_ secondsLeft: Double) {
         if secondsLeft > 0 && secondsLeft < 30 { state.holdBowls(seconds: 2) }
     }
@@ -176,7 +181,23 @@ struct Wander {
 /// The synthesizer's state. The audio thread reads it; the main thread only flips a few
 /// flags, which is safe enough for these values and keeps the audio thread lock-free.
 final class SynthState: @unchecked Sendable {
-    var layers: Set<SoundLayer> = SoundLayer.defaults
+    /// Which layers are on, as bits (one word, so the main thread can change it while the audio plays).
+    var mask: UInt32 = SynthState.mask(SoundLayer.defaults)
+    var layers: Set<SoundLayer> {
+        get { Set(SoundLayer.allCases.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element)) }
+        set { mask = Self.mask(newValue) }
+    }
+    static func mask(_ layers: Set<SoundLayer>) -> UInt32 {
+        SoundLayer.allCases.enumerated().reduce(0) { layers.contains($1.element) ? $0 | (1 << $1.offset) : $0 }
+    }
+    private static func bit(_ layer: SoundLayer) -> Int { SoundLayer.allCases.firstIndex(of: layer)! }
+    private static let iChord = bit(.chord), iHeart = bit(.heartbeat), iSwell = bit(.swell), iBeat = bit(.beat)
+    private static let iWaves = bit(.waves), iRain = bit(.rain), iDrops = bit(.drops), iBowls = bit(.bowls)
+    private static let iWind = bit(.wind), iHum = bit(.hum), iBreath = bit(.breath)
+    /// How far each layer has faded in, 0 to 1. Each fades over about three seconds when switched.
+    private var fade = [Float](repeating: 0, count: SoundLayer.allCases.count)
+    private var want = [Float](repeating: 0, count: SoundLayer.allCases.count)
+    private var heartPhase: Double = 0
     var targetGain: Float = 0.9
     var paused = false
     var binaural = false
@@ -267,6 +288,8 @@ final class SynthState: @unchecked Sendable {
     }
 
     func configure(sampleRate: Double) {
+        // Layers on at the start come in with the master fade, not on top of it.
+        for k in fade.indices { fade[k] = mask & (1 << k) != 0 ? 1 : 0 }
         self.sampleRate = sampleRate
         dt = 1 / sampleRate
         for i in chordPhases.indices { chordPhases[i] = Double(random()) * .pi * 2 }
@@ -336,9 +359,9 @@ final class SynthState: @unchecked Sendable {
         return (windLow2[c] + (windHigh2[c] - windLow2[c]) * cutoff) * gust
     }
 
-    private func chord(heartbeat: Bool) -> (Float, Float) {
+    /// The chord, with its partials `detune` Hz either side of each note (0 holds it steady).
+    private func chord(detune: Double) -> (Float, Float) {
         var l: Double = 0, r: Double = 0
-        let detune = heartbeat ? self.detune : 0
         for (k, f) in chordNotes.enumerated() {
             let swell = 0.55 + 0.45 * sin(2 * .pi * time / (23 + 7 * Double(k)) + Double(k))
             for j in 0..<2 {
@@ -456,6 +479,17 @@ final class SynthState: @unchecked Sendable {
         return Float(tone * env) * 0.03
     }
 
+    /// The heartbeat on its own, for when the chord is off: a soft, low, warm swell once a beat.
+    private func heartbeatAlone() -> Float {
+        heartPhase += dt * pulseRate / 60
+        if heartPhase >= 1 { heartPhase -= 1 }
+        guard heartPhase < 0.45 else { return 0 }
+        let e = sin(.pi * heartPhase / 0.45)
+        let tone = sin(2 * .pi * 98 * time) + 0.5 * sin(2 * .pi * 196 * time) + 0.25 * sin(2 * .pi * 294 * time)
+        // About as loud as the low hum: 0.036 brings the average level to about 0.012.
+        return Float(tone * e * e) * 0.036
+    }
+
     // MARK: - Render
 
     func render(frames: Int, into buffers: UnsafeMutableAudioBufferListPointer) {
@@ -465,11 +499,8 @@ final class SynthState: @unchecked Sendable {
             for buffer in buffers { if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) } }
             return
         }
-        let chordOn = layers.contains(.chord), heartbeat = layers.contains(.heartbeat)
-        let humOn = layers.contains(.hum), wavesOn = layers.contains(.waves), rainOn = layers.contains(.rain)
-        let windOn = layers.contains(.wind), bowlsOn = layers.contains(.bowls)
-        let breathOn = layers.contains(.breath), beatOn = layers.contains(.beat)
-        let swellOn = layers.contains(.swell)
+        let bits = mask
+        for k in want.indices { want[k] = bits & (1 << k) != 0 ? 1 : 0 }
         // The heartbeat and breath rates change slowly, so they're read once per buffer.
         detune = max(0.3, min(0.75, pulseRate / 120))
         let breathRate = locked ? lockRate : max(2, min(30, swellRate))
@@ -482,77 +513,89 @@ final class SynthState: @unchecked Sendable {
             if error > 0.5 { error -= 1 } else if error < -0.5 { error += 1 }
             breathPhase = (breathPhase + error * 0.03 + 1).truncatingRemainder(dividingBy: 1)
         }
-        // The swell takes about 4 dB off the chord at the bottom of the breath.
-        let swellDepth = 0.37
-        dropsOn = layers.contains(.drops)
-        // The heartbeat is a pulse in the chord, so on its own it makes no sound.
-        let anyOn = chordOn || humOn || wavesOn || rainOn || windOn || bowlsOn || breathOn || beatOn || dropsOn
-        let target: Float = (paused || !anyOn) ? 0 : targetGain
+        // The swell takes about 4 dB off at the bottom of the breath.
+        let swellDepth: Float = 0.37
+        dropsOn = bits & (1 << Self.iDrops) != 0
+        let target: Float = (paused || bits == 0) ? 0 : targetGain
         // Fade in over about six seconds and out over about two.
         let rise = Float(dt / 6) * max(targetGain, 0.01)
         let fall = Float(dt / 2) * max(targetGain, 0.01)
+        let layerStep = Float(dt / 3)
         let slow = Float(dt / (time < 8 ? 1 : 20))
-        // Noise beds share the room: with more of them on, each is a little quieter.
-        let beds = (wavesOn ? 1 : 0) + (rainOn ? 1 : 0) + (windOn ? 1 : 0)
-        let bedTarget: Float = beds == 0 ? 0 : 0.0316 / Float(beds).squareRoot()
 
         for i in 0..<frames {
             if gain < target { gain = min(target, gain + rise) } else if gain > target { gain = max(target, gain - fall) }
+            for k in fade.indices where fade[k] != want[k] {
+                fade[k] = want[k] > fade[k] ? min(want[k], fade[k] + layerStep) : max(want[k], fade[k] - layerStep)
+            }
             var l: Float = 0
             var r: Float = 0
             if gain > 0 {
-                if chordOn {
-                    let (pl, pr) = chord(heartbeat: heartbeat)
+                let fChord = fade[Self.iChord], fHeart = fade[Self.iHeart]
+                // The swell: on the chord when it plays, and on the other steady sounds when it doesn't.
+                let sg = 1 - fade[Self.iSwell] * swellDepth * Float(1 - breathEnvelope(share: share))
+                let og = 1 - (1 - fChord) * (1 - sg)
+                if fChord > 0 {
+                    let (pl, pr) = chord(detune: detune * Double(fHeart))
                     chordPower += slow * ((pl * pl + pr * pr) / 2 - chordPower)
-                    var g = 0.02 / max(chordPower, 1e-8).squareRoot()
                     // After the level is held steady, so the steadying doesn't flatten the swell.
-                    if swellOn { g *= Float(1 - swellDepth * (1 - breathEnvelope(share: share))) }
+                    let g = 0.02 / max(chordPower, 1e-8).squareRoot() * sg * fChord
                     l += pl * g; r += pr * g
                 }
-                if humOn {
+                let alone = fHeart * (1 - fChord)
+                if alone > 0 {
+                    let h = heartbeatAlone() * alone * og
+                    l += h; r += h
+                } else {
+                    heartPhase = 0
+                }
+                if fade[Self.iHum] > 0 {
                     let h = hum()
                     humPower += slow * (h * h - humPower)
-                    let g = 0.012 / max(humPower, 1e-8).squareRoot()
+                    let g = 0.012 / max(humPower, 1e-8).squareRoot() * fade[Self.iHum] * og
                     l += h * g; r += h * g
                 }
-                if wavesOn {
+                // Noise beds share the room: with more of them on, each is a little quieter.
+                let fWaves = fade[Self.iWaves], fRain = fade[Self.iRain], fWind = fade[Self.iWind]
+                let bedTarget = 0.0316 / max(1, fWaves + fRain + fWind).squareRoot() * og
+                if fWaves > 0 {
                     let period = Double(wavePeriod.next(dt, &seed))
                     wavePhase[0] += dt / period
                     wavePhase[1] += dt / period
                     let wl = wave(0), wr = wave(1)
                     wavePower += slow * ((wl * wl + wr * wr) / 2 - wavePower)
-                    let g = bedTarget / max(wavePower, 1e-8).squareRoot()
+                    let g = bedTarget / max(wavePower, 1e-8).squareRoot() * fWaves
                     l += wl * g; r += wr * g
                 }
-                if rainOn {
+                if fRain > 0 {
                     let swell = rainSwell.next(dt, &seed)
                     let rl = rain(0) * swell, rr = rain(1) * swell
                     rainPower += slow * ((rl * rl + rr * rr) / 2 - rainPower)
-                    let g = bedTarget * 0.7 / max(rainPower, 1e-8).squareRoot()
+                    let g = bedTarget * 0.7 / max(rainPower, 1e-8).squareRoot() * fRain
                     l += rl * g; r += rr * g
                 }
-                if windOn {
+                if fWind > 0 {
                     let gs = gust.next(dt, &seed), cut = cutoff.next(dt, &seed)
                     let wl = wind(0, gust: gs, cutoff: cut), wr = wind(1, gust: gs, cutoff: cut)
                     windPower += slow * ((wl * wl + wr * wr) / 2 - windPower)
-                    let g = bedTarget / max(windPower, 1e-8).squareRoot()
+                    let g = bedTarget / max(windPower, 1e-8).squareRoot() * fWind
                     l += wl * g; r += wr * g
                 }
-                if dropsOn {
+                if fade[Self.iDrops] > 0 {
                     let (dl, dr) = bucketDrop()
-                    l += dl; r += dr
+                    l += dl * fade[Self.iDrops]; r += dr * fade[Self.iDrops]
                 }
-                if bowlsOn {
+                if fade[Self.iBowls] > 0 {
                     let (bl, br) = bowl()
-                    l += bl; r += br
+                    l += bl * fade[Self.iBowls]; r += br * fade[Self.iBowls]
                 }
-                if breathOn {
-                    let b = breathPacer(share: share)
+                if fade[Self.iBreath] > 0 {
+                    let b = breathPacer(share: share) * fade[Self.iBreath]
                     l += b; r += b
                 }
-                if beatOn {
+                if fade[Self.iBeat] > 0 {
                     let (tl, tr) = beatSample()
-                    l += tl; r += tr
+                    l += tl * fade[Self.iBeat]; r += tr * fade[Self.iBeat]
                 }
             }
             left[i] = max(-0.9, min(0.9, l * gain))
