@@ -87,6 +87,10 @@ struct DiagramLayout {
                 w = max(0, min(wanted, size.width - (c.x + gap) - margin)); x = c.x + gap; y = c.y - lh * 0.6
             case .belowRight:
                 w = max(0, min(wanted, size.width - (c.x + gap) - margin)); x = c.x + gap; y = c.y + lh * 0.15
+            case .farLeft:
+                // Past the toes: ends left of the whole figure, level with the dot.
+                let edge = offset.x + CGFloat(BodyFigure.figureMinX) * scale - 6
+                w = max(0, min(wanted, edge - margin)); x = edge - w; y = c.y - lh / 2
             }
             y = max(0, min(y, size.height - lh))
             labels.append(Label(point: point, text: text, side: side, rect: CGRect(x: x, y: y, width: w, height: lh)))

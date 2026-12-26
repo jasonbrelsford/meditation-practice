@@ -43,6 +43,9 @@ def _place(width, height, font, naming, P):
             w = max(0, min(want, width - (cx + GAP) - MARGIN)); x = cx + GAP; y = cy - lh / 2
         elif side == "aboveRight":
             w = max(0, min(want, width - (cx + GAP) - MARGIN)); x = cx + GAP; y = cy - lh * 0.6
+        elif side == "farLeft":
+            edge = P(FIG_X0, 0)[0] - 6
+            w = max(0, min(want, edge - MARGIN)); x = edge - w; y = cy - lh / 2
         else:
             w = max(0, min(want, width - (cx + GAP) - MARGIN)); x = cx + GAP; y = cy + lh * 0.15
         y = max(0, min(y, height - lh))
@@ -124,10 +127,25 @@ def draw_diagram(img, d, x0, y0, width, height, font_pt, k, naming=0, focus=None
     T = lambda p: ((x0 + ox + p[0] * s) * k, (y0 + oy + p[1] * s) * k)
     fill = (255, 255, 255, 34) if dark else (0, 0, 0, 20)
     edge = (255, 255, 255, 80) if dark else (0, 0, 0, 60)
-    for shape, a in ((BODY, 1.0), (ARM, 0.8)):
-        poly = [T(p) for p in flatten(shape)]
-        d.polygon(poly, fill=fill)
-        d.line(poly + [poly[0]], fill=edge, width=max(1, int(1.0 * k)))
+    from PIL import Image, ImageDraw
+    body = [T(p) for p in flatten(BODY)]
+    arm = [T(p) for p in flatten(ARM)]
+    lw = max(1, int(1.0 * k))
+    d.polygon(body, fill=fill)
+    # Arm: same tone as the body at the shoulder, a little darker lower down, so it grows out of it.
+    shade = Image.new("RGBA", img.size, (0, 0, 0, 0)); sd = ImageDraw.Draw(shade)
+    top, bottom = T((0, 106))[1], T((0, 146))[1]
+    for yy in range(int(top), int(max(p[1] for p in arm)) + 2):
+        t = min(1, max(0, (yy - top) / max(1, bottom - top)))
+        sd.line([(0, yy), (img.size[0], yy)], fill=(255, 255, 255, int(22 * t)) if dark else (0, 0, 0, int(16 * t)))
+    mask = Image.new("L", img.size, 0); ImageDraw.Draw(mask).polygon(arm, fill=255)
+    from PIL import ImageChops
+    img.paste((255, 255, 255) if dark else (0, 0, 0), mask=ImageChops.multiply(shade.split()[3], mask))
+    # Body edge everywhere except under the arm.
+    em = Image.new("L", img.size, 0); ed = ImageDraw.Draw(em); ed.line(body + [body[0]], fill=255, width=lw); ed.polygon(arm, fill=0)
+    img.paste(edge[:3], mask=em.point(lambda v: v * edge[3] // 255))
+    d.line([T(p) for p in flatten(ARM_EDGE)], fill=edge, width=lw, joint="curve")
+    d.line([T(p) for p in flatten(THUMB)], fill=(edge[0], edge[1], edge[2], edge[3] // 2), width=lw, joint="curve")
     loop = [((x0 + x) * k, (y0 + y) * k) for x, y in samples]
     d.line(loop + [loop[0]], fill=(219, 158, 77, 110), width=int(3 * k), joint="curve")
     for name, (x, y) in POINTS.items():
@@ -146,7 +164,7 @@ def draw_diagram(img, d, x0, y0, width, height, font_pt, k, naming=0, focus=None
         ff = f
         if tw > w * k and w > 0:
             ff = ImageFont.truetype(font_path, max(1, int(size * (w * k) / tw))); tw = d.textlength(text, font=ff)
-        tx = (x0 + x + w) * k - tw if side == "left" else (x0 + x) * k
+        tx = (x0 + x + w) * k - tw if side in ("left", "farLeft") else (x0 + x) * k
         col = ((255, 255, 255) if dark else (0, 0, 0)) if name == focus else ((174, 174, 178) if dark else (99, 99, 102))
         d.text((tx, (y0 + y + h / 2) * k), text, fill=col, font=ff, anchor="lm")
 

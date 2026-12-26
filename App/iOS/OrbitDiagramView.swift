@@ -44,7 +44,7 @@ struct OrbitDiagramView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
                             .frame(width: label.rect.width, height: label.rect.height,
-                                   alignment: label.side == .left ? .trailing : .leading)
+                                   alignment: label.side == .left || label.side == .farLeft ? .trailing : .leading)
                             .position(x: label.rect.midX, y: label.rect.midY)
                     }
                 }
@@ -56,7 +56,7 @@ struct OrbitDiagramView: View {
 
     // MARK: Drawing
 
-    private func path(_ commands: [BodyFigure.PathCommand], _ layout: DiagramLayout) -> Path {
+    private func path(_ commands: [BodyFigure.PathCommand], _ layout: DiagramLayout, closed: Bool = true) -> Path {
         var path = Path()
         for command in commands {
             switch command {
@@ -68,7 +68,7 @@ struct OrbitDiagramView: View {
                 path.addCurve(to: layout.convert(x, y), control1: layout.convert(x1, y1), control2: layout.convert(x2, y2))
             }
         }
-        path.closeSubpath()
+        if closed { path.closeSubpath() }
         return path
     }
 
@@ -77,11 +77,26 @@ struct OrbitDiagramView: View {
         let fill = GraphicsContext.Shading.color(dark ? Color.white.opacity(0.13) : Color.black.opacity(0.08))
         let edge = GraphicsContext.Shading.color(dark ? Color.white.opacity(0.32) : Color.black.opacity(0.24))
         let body = path(BodyFigure.body, layout)
-        context.fill(body, with: fill)
-        context.stroke(body, with: edge, lineWidth: 1)
         let arm = path(BodyFigure.arm, layout)
-        context.fill(arm, with: .color(dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)))
-        context.stroke(arm, with: edge, lineWidth: 1)
+        context.fill(body, with: fill)
+        // The arm is the body's tone at the shoulder and a little darker lower down,
+        // so it grows out of the shoulder instead of sitting on top of the body.
+        let tint = dark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)
+        context.fill(arm, with: .linearGradient(
+            Gradient(colors: [tint.opacity(0), tint]),
+            startPoint: layout.convert(0, 106),
+            endPoint: layout.convert(0, 146)
+        ))
+        // The body's edge, hidden where the arm hangs in front of it.
+        context.drawLayer { layer in
+            layer.clip(to: arm, options: .inverse)
+            layer.stroke(body, with: edge, lineWidth: 1)
+        }
+        context.stroke(path(BodyFigure.armEdge, layout, closed: false), with: edge,
+                       style: StrokeStyle(lineWidth: 1, lineCap: .round))
+        context.stroke(path(BodyFigure.thumb, layout, closed: false),
+                       with: .color(dark ? Color.white.opacity(0.18) : Color.black.opacity(0.14)),
+                       style: StrokeStyle(lineWidth: 1, lineCap: .round))
     }
 
     private func drawLoop(in context: inout GraphicsContext, layout: DiagramLayout) {
@@ -128,7 +143,7 @@ struct OrbitDiagramView: View {
             let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
             path.addCurve(to: p2, control1: c1, control2: c2)
         }
-        path.closeSubpath()
+        if closed { path.closeSubpath() }
         return path
     }
 }
