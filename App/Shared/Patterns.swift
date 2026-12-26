@@ -122,6 +122,10 @@ enum SoundChoiceName {
         case "", "none": return "no sound"
         case "steady": return "steady noise"
         case "breath": return "breath pacer"
+        case "surf": return "surf"
+        case "rain": return "rain"
+        case "drone": return "warm drone"
+        case "bowls": return "bowls"
         case "slowBeat": return "6 Hz beat"
         case "alphaBeat": return "10 Hz beat"
         default: return raw

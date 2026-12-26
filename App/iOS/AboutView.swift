@@ -27,7 +27,7 @@ struct AboutView: View {
             }
 
             Section("Background sounds") {
-                Text("The sounds are made live on the phone. The beat sounds play as binaural beats in headphones and as a pulsing hum on the speaker. Studies on beats are mixed: some find small drops in anxiety, and brain recordings mostly don't show the brain following the beat. Treat them as a sound you may or may not like, not as a brain treatment.")
+                Text("The sounds are made live on the phone, so they change slowly and never repeat. The surf, rain, drone and bowls can carry a quiet beat far underneath: binaural in headphones, and a version for speakers without them. You can turn the beat off. Studies on beats are mixed: some find small drops in anxiety, and brain recordings mostly don't show the brain following the beat. Treat them as a sound you may or may not like, not as a brain treatment.")
                 Text("Keep the volume low. Don't use them while driving or operating anything. If you have epilepsy, a hearing condition or a heart condition, check with your doctor first.")
             }
 

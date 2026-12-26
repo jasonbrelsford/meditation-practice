@@ -18,6 +18,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.sound) private var sound: SoundChoice = .none
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
     @AppStorage(Prefs.lyingDown) private var lyingDown = false
+    @AppStorage(Prefs.beat) private var beatOn = true
 
     @State private var running: Practice?
 
@@ -111,6 +112,9 @@ struct PracticeSetupView: View {
                 Picker("Sound", selection: $sound) {
                     ForEach(SoundChoice.allCases) { Text($0.label).tag($0) }
                 }
+                if sound.canHaveBeat {
+                    Toggle("Quiet beat underneath", isOn: $beatOn)
+                }
                 if sound != .none {
                     LabeledContent("Level") {
                         Slider(value: $soundLevel, in: 0.05...1)
@@ -121,7 +125,7 @@ struct PracticeSetupView: View {
             } header: {
                 Text("Background sound")
             } footer: {
-                Text("\(sound.note) Keep the volume low. Don't use it while driving. If you have epilepsy, a hearing condition or a heart condition, check with your doctor first.")
+                Text("\(sound.note)\(sound.canHaveBeat && beatOn ? " A quiet beat sits underneath: binaural in headphones, a speaker version without them." : "") Keep the volume low. Don't use it while driving. If you have epilepsy, a hearing condition or a heart condition, check with your doctor first.")
             }
 
             Section {
@@ -162,7 +166,8 @@ struct PracticeSetupView: View {
                     guidance: isSitKind ? guidance : nil,
                     guideVoice: guideVoice,
                     sound: sound,
-                    soundLevel: soundLevel
+                    soundLevel: soundLevel,
+                    beatOn: beatOn
                 )
             )
         }
@@ -179,4 +184,5 @@ struct SessionOptions {
     var guideVoice: String = ""
     var sound: SoundChoice = .none
     var soundLevel: Double = 0.35
+    var beatOn = true
 }
