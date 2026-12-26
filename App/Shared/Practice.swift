@@ -88,12 +88,13 @@ enum PointNaming: String, CaseIterable, Codable, Identifiable {
 
 /// How much the guide speaks during an open sit.
 enum Guidance: String, CaseIterable, Codable, Identifiable {
-    case full, light, silent
+    /// "asNeeded" replaced "full" (a reminder every five minutes) on Dec 26: the guide speaks only when needed.
+    case asNeeded, light, silent
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .full: return "Full voice"
+        case .asNeeded: return "Only when needed"
         case .light: return "Light voice"
         case .silent: return "Silent with bells"
         }
@@ -101,7 +102,7 @@ enum Guidance: String, CaseIterable, Codable, Identifiable {
 
     var note: String {
         switch self {
-        case .full: return "Settling at the start, a short reminder every five minutes, grounding at the end."
+        case .asNeeded: return "No voice unless you need it. A bell starts and ends the sit. The guide speaks only if your heart rate or breathing shows you could use a hand; with no Watch or breath reading, it stays silent."
         case .light: return "A few words to settle at the start and to ground at the end. Silence between."
         case .silent: return "No voice. A soft bell at the start, every 15 minutes, and at the end."
         }

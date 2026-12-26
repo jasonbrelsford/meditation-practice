@@ -14,7 +14,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.standMinutes) private var standMinutes = 8
     @AppStorage(Prefs.guideVoice) private var guideVoice = ""
     @AppStorage(Prefs.sitMinutes) private var sitMinutes = 30
-    @AppStorage(Prefs.guidance) private var guidance: Guidance = .light
+    @AppStorage(Prefs.guidance) private var guidance: Guidance = .asNeeded
     @AppStorage(Prefs.soundLayers) private var soundLayers = SoundLayer.defaults.saved
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
     @AppStorage(Prefs.lyingDown) private var lyingDown = false

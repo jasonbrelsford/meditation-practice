@@ -141,12 +141,19 @@ final class PracticeTests: XCTestCase {
     }
 
     func testOpenSitGuidanceLevels() {
-        let full = PracticeLibrary.openSit(minutes: 60, guidance: .full)
+        let needed = PracticeLibrary.openSit(minutes: 60, guidance: .asNeeded)
         let light = PracticeLibrary.openSit(minutes: 60, guidance: .light)
         let silent = PracticeLibrary.openSit(minutes: 60, guidance: .silent)
-        // Full voice speaks roughly every five minutes.
-        XCTAssertGreaterThanOrEqual(full.steps.filter { !$0.clips.isEmpty }.count, 12)
-        XCTAssertTrue(full.allowsCoaching)
+        // Only when needed: no voice of its own at all, start to end, overtime included.
+        XCTAssertTrue(needed.steps.allSatisfy { $0.clips.isEmpty && $0.cue.isEmpty })
+        XCTAssertTrue(needed.endClips.isEmpty)
+        XCTAssertTrue(needed.allowsCoaching)
+        XCTAssertTrue(needed.steps[0].bell, "A bell starts the sit")
+        XCTAssertFalse(needed.steps[0].detail.isEmpty, "The settling words are on screen instead")
+        for lying in [true, false] {
+            let sit = PracticeLibrary.openSit(minutes: 30, guidance: .asNeeded, lyingDown: lying)
+            XCTAssertTrue(sit.steps.flatMap(\.clips).isEmpty && sit.endClips.isEmpty)
+        }
         // Light voice speaks only to settle at the start, then to ground at the end.
         XCTAssertEqual(light.steps.flatMap(\.clips), ["intro_settle"])
         XCTAssertEqual(light.endClips, ["close_sink"])
@@ -155,6 +162,79 @@ final class PracticeTests: XCTestCase {
         XCTAssertTrue(silent.steps.allSatisfy { $0.clips.isEmpty && $0.cue.isEmpty })
         XCTAssertTrue(silent.endClips.isEmpty)
         XCTAssertEqual(silent.steps.filter(\.bell).count, 4)
+    }
+
+    func testPathRestHasNoTimedReminders() {
+        for stage in PathStage.allCases {
+            let practice = PracticeLibrary.pathStage(stage, minutes: 60, guidance: .asNeeded)
+            XCTAssertTrue(practice.steps.filter { $0.phase == .rest }.allSatisfy { $0.clips.isEmpty }, "\(stage)")
+        }
+    }
+
+    // MARK: - Simulated sits for the guide that speaks only when needed
+
+    /// Runs a sit second by second and returns when each line was said.
+    private func simulateSit(seconds: Int = 4200, resting: Double? = 62,
+                             heart: (Int) -> Double?, breath: (Int) -> Double?,
+                             stillness: (Int) -> Double? = { _ in 0.9 }) -> [(Int, Coach.Line)] {
+        var coach = Coach()
+        coach.restingHeartRate = resting
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var said: [(Int, Coach.Line)] = []
+        for t in 0..<seconds {
+            let reading = Coach.Reading(sessionElapsed: Double(t), phase: t < 40 ? .settle : .rest,
+                                        stillness: stillness(t), breathsPerMinute: breath(t), heartRate: heart(t))
+            if let line = coach.evaluate(reading, now: start.addingTimeInterval(Double(t))) { said.append((t, line)) }
+        }
+        return said
+    }
+
+    func testCalmSitHearsNothing() {
+        let said = simulateSit(heart: { 68 - 6 * min(1, Double($0) / 900) }, breath: { 11 - 5 * min(1, Double($0) / 900) })
+        XCTAssertTrue(said.isEmpty, "\(said.map { $0.1.clip })")
+    }
+
+    func testSitThatStartedAtRestNeverHearsTheNotEasingLine() {
+        // Already at his resting rate when he began, and it stays there: nothing to ease.
+        let said = simulateSit(heart: { _ in 61 }, breath: { _ in 8 })
+        XCTAssertTrue(said.isEmpty)
+    }
+
+    func testNoReadingsMeansSilence() {
+        let said = simulateSit(heart: { _ in nil }, breath: { _ in nil }, stillness: { $0 % 300 < 60 ? 0.2 : 0.9 })
+        XCTAssertTrue(said.isEmpty, "No Watch and no breath reading: it doesn't guess")
+    }
+
+    func testNoisyWatchOnACalmSitHearsNothing() {
+        var generator = SystemRandomNumberGenerator()
+        let noise = (0..<4200).map { _ in Double.random(in: -4...4, using: &generator) }
+        let said = simulateSit(
+            heart: { t in
+                if (1200..<1500).contains(t) { return nil }                 // the Watch drops out
+                if t % 37 == 0 { return [0, 250, .nan, 140][(t / 37) % 4] } // wild samples
+                return 67 - 5 * min(1, Double(t) / 900) + noise[t]
+            },
+            breath: { t in t % 41 == 0 ? 60 : 9 })
+        XCTAssertTrue(said.isEmpty, "\(said.map { $0.1.clip })")
+    }
+
+    func testTenseSitGetsAFewSpacedLinesThatBackOff() {
+        let said = simulateSit(seconds: 3600, heart: { _ in 84 }, breath: { _ in 15 })
+        XCTAssertFalse(said.isEmpty)
+        XCTAssertLessThanOrEqual(said.count, 6, "\(said.map { $0.0 })")
+        let gaps = zip(said.dropFirst(), said).map { $0.0 - $1.0 }
+        XCTAssertTrue(gaps.allSatisfy { $0 >= 300 }, "\(gaps)")
+        // The same line isn't said again on the same schedule: it backs off.
+        let heartTimes = said.filter { $0.1.clip.hasPrefix("coach_heart") }.map { $0.0 }
+        let heartGaps = zip(heartTimes.dropFirst(), heartTimes).map { $0.0 - $1.0 }
+        XCTAssertEqual(heartGaps, heartGaps.sorted(), "Each repeat waits longer")
+        for (_, line) in said { XCTAssertNotNil(VoiceLines.text[line.clip]) }
+    }
+
+    func testRisingHeartGetsOneKindLine() {
+        let said = simulateSit(seconds: 2400, heart: { $0 < 1200 ? 64 : 80 }, breath: { _ in 8 })
+        XCTAssertEqual(said.first?.1.clip, "coach_heart_1")
+        XCTAssertGreaterThan(said.first?.0 ?? 0, 1200)
     }
 
     /// A phone flat on the belly, tilting by `amplitude` radians with each breath.

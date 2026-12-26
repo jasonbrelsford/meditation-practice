@@ -87,7 +87,7 @@ struct PathProgress {
 extension PracticeLibrary {
     /// One stage of the path as an open-ended sit: the stage's preparation and exercise,
     /// then quiet sitting until the set time, then a bell and you can keep going.
-    static func pathStage(_ stage: PathStage, minutes: Int? = nil, guidance: Guidance = .full,
+    static func pathStage(_ stage: PathStage, minutes: Int? = nil, guidance: Guidance = .asNeeded,
                           lyingDown: Bool = false) -> Practice {
         struct Segment {
             var group: String
@@ -158,7 +158,7 @@ extension PracticeLibrary {
         for segment in segments {
             let speak: Bool
             switch guidance {
-            case .full: speak = true
+            case .asNeeded: speak = true
             case .light: speak = segment.core
             case .silent: speak = false
             }
@@ -171,8 +171,7 @@ extension PracticeLibrary {
             lastGroup = segment.group
         }
 
-        // Quiet sitting for the rest of the time, with an occasional reminder in full guidance.
-        let reminder = n >= 4 ? "path_awake_2" : "close_rest"
+        // Quiet sitting for the rest of the time. No timed reminders: the voice speaks only when needed.
         let quietDetail = n >= 4
             ? "Body resting, mind awake. If you drift, one deeper breath brings you back."
             : "Rest here. When the mind wanders, come back to the breath."
@@ -180,9 +179,8 @@ extension PracticeLibrary {
         var k = 0
         while left > 0.5 {
             let length = left < 450 ? left : 300
-            let clips = guidance == .full && k > 0 ? [reminder] : []
-            steps.append(Step(phase: .rest, title: "Rest", cue: clips.isEmpty ? "" : (VoiceLines.text[reminder] ?? ""),
-                              detail: quietDetail, seconds: length, bell: guidance == .silent && k == 0, clips: clips))
+            steps.append(Step(phase: .rest, title: "Rest", cue: "",
+                              detail: quietDetail, seconds: length, bell: guidance == .silent && k == 0, clips: []))
             left -= length
             k += 1
         }

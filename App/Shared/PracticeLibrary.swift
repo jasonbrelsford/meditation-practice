@@ -192,7 +192,7 @@ enum PracticeLibrary {
     /// A quiet sit of a set length, guided as much or as little as the person likes.
     /// When the time is up the bell rings and they can keep sitting for as long as they want.
     /// Lying down, the phone rests on the belly to follow the breath, and the guide skips the sitting cues.
-    static func openSit(minutes: Int = 30, guidance: Guidance = .light, lyingDown: Bool = false) -> Practice {
+    static func openSit(minutes: Int = 30, guidance: Guidance = .asNeeded, lyingDown: Bool = false) -> Practice {
         let total = Double(max(5, min(minutes, 180)) * 60)
         var steps: [Step] = []
         let sitDetail = lyingDown
@@ -223,19 +223,15 @@ enum PracticeLibrary {
         }
 
         switch guidance {
-        case .full:
-            steps.append(settle)
-            if !lyingDown {
-                steps.append(Step(phase: .settle, title: "Breathe into the belly", cue: spoken(["intro_belly"]),
-                                  detail: "In for 4, out for 6. The belly moves, the chest stays quiet.", seconds: 60,
-                                  pace: .settling, clips: ["intro_belly"]))
-            }
-            var reminders = ["close_rest", "coach_still_1", "coach_breath_2", "coach_heart_1",
-                             "coach_head_2", "coach_still_2", "coach_breath_1", "coach_heart_2"]
-            // Lying down, the head is already supported.
-            if lyingDown { reminders.removeAll { $0.hasPrefix("coach_head") } }
-            let opening = steps.reduce(0) { $0 + $1.seconds }
-            addSits(total - opening, chunk: 300, clips: { [reminders[$0 % reminders.count]] }, bell: false)
+        case .asNeeded:
+            // A bell, the settling words on screen only, then one long quiet sit.
+            // The voice is heard only when a reading calls for help.
+            var quietSettle = settle
+            quietSettle.cue = ""
+            quietSettle.clips = []
+            quietSettle.detail = spoken(settle.clips)
+            steps.append(quietSettle)
+            addSits(total - settle.seconds, chunk: total, clips: { _ in [] }, bell: false)
         case .light:
             steps.append(settle)
             addSits(total - settle.seconds, chunk: total, clips: { _ in [] }, bell: false)
@@ -258,8 +254,9 @@ enum PracticeLibrary {
             steps: steps
         )
         practice.openEnded = true
-        practice.endClips = guidance == .silent ? [] : ["close_sink"]
-        practice.allowsCoaching = guidance == .full
+        // Only Light grounds you in words at the end; the others end with the bell alone.
+        practice.endClips = guidance == .light ? ["close_sink"] : []
+        practice.allowsCoaching = guidance == .asNeeded
         return practice
     }
 
