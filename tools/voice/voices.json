@@ -1,5 +1,5 @@
 [
-  {"id": "pandora", "name": "Pandora", "note": "Soft and calm, British", "source": "aura-2", "speaker": "pandora", "respell": {"Bye-hway.": "Bai hway.", "Dah-jway.": "Dah jway."}},
+  {"id": "pandora", "name": "Pandora", "note": "Soft and calm, British", "source": "aura-2", "speaker": "pandora"},
   {"id": "athena", "name": "Athena", "note": "Calm and steady, mature", "source": "aura-2", "speaker": "athena"},
   {"id": "pluto", "name": "Pluto", "note": "Low and calm", "source": "aura-2", "speaker": "pluto"},
   {"id": "odysseus", "name": "Odysseus", "note": "Calm and even", "source": "aura-2", "speaker": "odysseus"},

@@ -14,18 +14,6 @@ test("all clips fit in a sensible number of days at the cap", () => {
   console.log(`${chars} characters per voice, ${Math.round(neurons)} neurons for ${voices.length} voices, about ${days} days at 5,000 a day`);
 });
 
-test("Pandora respells the two names that came back silent, and nothing else", async () => {
-  const { spoken } = await import("../src/index.js").catch(() => ({}));
-  const pandora = voices.find((v) => v.id === "pandora");
-  assert.deepEqual(Object.keys(pandora.respell), ["Bye-hway.", "Dah-jway."]);
-  const changed = Object.keys(lines).filter((c) => {
-    let t = lines[c];
-    for (const [a, b] of Object.entries(pandora.respell)) t = t.split(a).join(b);
-    return t !== lines[c];
-  });
-  assert.deepEqual(changed.sort(), ["name_baihui", "name_dazhui"]);
-});
-
 test("a clip far too small for its text counts as silent", () => {
   const tooSmall = (bytes, text) => bytes < 1500 + 150 * text.length;
   assert.ok(tooSmall(2448, "Bye-hway."));
