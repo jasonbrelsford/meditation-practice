@@ -23,6 +23,12 @@ final class BodySensor {
     let placement: Placement
     private(set) var stillness: Double?
     private(set) var breathsPerMinute: Double?
+    /// How well the phone can follow breathing right now (belly placement only).
+    private(set) var breathQuality: BellyBreathTracker.Quality = .settling
+    /// Changes with every new motion sample, so a live trace can redraw.
+    private(set) var traceVersion = 0
+    /// Breaths the phone has counted (belly placement only).
+    var breathCount: Int { belly.totalBreaths }
     private(set) var isAvailable = true
 
     /// Share of samples (after the first 30 seconds) where the body was still.
@@ -33,8 +39,7 @@ final class BodySensor {
 
     @ObservationIgnored private let manager = CMMotionManager()
     @ObservationIgnored private var meter = StillnessMeter()
-    @ObservationIgnored private var breath = BreathEstimator(threshold: 0.0025)
-    @ObservationIgnored private var referenceGravity: CMAcceleration?
+    @ObservationIgnored private(set) var belly = BellyBreathTracker()
     @ObservationIgnored private var startTime: Double?
     @ObservationIgnored private var stillSamples = 0
     @ObservationIgnored private var countedSamples = 0
@@ -88,13 +93,12 @@ final class BodySensor {
         }
 
         guard placement == .belly else { return }
-        // Tilt away from the resting position. The belly rising and falling rocks the phone slightly.
+        // The belly rising and falling rocks the phone very slightly.
         let g = motion.gravity
-        if referenceGravity == nil, elapsed > 1 { referenceGravity = g }
-        guard let ref = referenceGravity else { return }
-        let dot = max(-1, min(1, g.x * ref.x + g.y * ref.y + g.z * ref.z))
-        breath.add(acos(dot), at: t)
-        breathsPerMinute = breath.breathsPerMinute(now: t)
+        belly.add(gravity: (g.x, g.y, g.z), acceleration: magnitude, at: t)
+        breathQuality = belly.quality
+        breathsPerMinute = belly.breathsPerMinute(now: t)
+        traceVersion &+= 1
         if let bpm = breathsPerMinute, t - lastBreathRecord >= 10 {
             breathRates.append(bpm)
             lastBreathRecord = t

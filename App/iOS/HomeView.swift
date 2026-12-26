@@ -54,6 +54,20 @@ struct HomeView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        BreathTestView()
+                    } label: {
+                        PracticeRow(
+                            title: "Breathing test",
+                            subtitle: "Lie down with the phone on your belly for two minutes and see if it counts your breaths.",
+                            symbol: "lungs"
+                        )
+                    }
+                } header: {
+                    Text("Try it")
+                }
+
+                Section {
                     if records.isEmpty {
                         Text("Your sessions will show here.")
                             .foregroundStyle(.secondary)

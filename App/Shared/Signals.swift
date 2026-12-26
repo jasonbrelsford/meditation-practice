@@ -79,3 +79,133 @@ enum WatchKeys {
     static let stillness = "still"
     static let state = "state"
 }
+
+/// Follows breathing from a phone lying on the belly.
+///
+/// The belly rising and falling tilts the phone very slightly. This takes the gravity vector
+/// (from the phone's motion sensors), removes its slow drift, finds the direction it rocks in,
+/// and counts one breath per full rock. The threshold adapts to how big the rocking is, so it
+/// works for shallow and deep breathing, and the sign of the rock doesn't matter.
+struct BellyBreathTracker {
+    enum Quality: Equatable { case settling, good, weak, moving }
+
+    /// Shortest gap between two breaths, in seconds (40 breaths a minute).
+    var minimumGap: Double = 1.5
+    /// Smallest rock, in radians, that can count as breathing.
+    var floor: Double = 0.0004
+
+    private(set) var quality: Quality = .settling
+    private(set) var breathTimes: [Double] = []
+    /// The cleaned breathing signal, for drawing: (time, value in radians).
+    private(set) var trace: [(t: Double, v: Double)] = []
+    /// How many times the phone moved or slipped enough to restart tracking.
+    private(set) var moves = 0
+    /// Every breath counted since the start.
+    private(set) var totalBreaths = 0
+
+    private var baseline: (x: Double, y: Double, z: Double)?
+    private var cov = [Double](repeating: 0, count: 6) // xx, yy, zz, xy, xz, yz
+    private var axis: (x: Double, y: Double, z: Double) = (1, 0, 0)
+    private var smoothed: Double = 0
+    private var power: Double = 0
+    private var armed = false
+    private var lastBreath = -Double.infinity
+    private var lastTime: Double?
+    private var start: Double?
+    private var quietUntil: Double = 0
+
+    init() {}
+
+    /// Add one motion sample. `acceleration` is the size of the phone's own movement, in g.
+    mutating func add(gravity g: (x: Double, y: Double, z: Double), acceleration: Double, at t: Double) {
+        let dt = min(0.5, max(0.001, t - (lastTime ?? t - 0.05)))
+        lastTime = t
+        if start == nil { start = t }
+
+        guard var b = baseline else {
+            baseline = g
+            return
+        }
+        var d = (x: g.x - b.x, y: g.y - b.y, z: g.z - b.z)
+        let tilt = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+
+        // A bump or a slip: start again from where the phone now lies.
+        if acceleration > 0.06 || tilt > 0.12 {
+            if quality != .moving { moves += 1 }
+            quality = .moving
+            baseline = g
+            cov = [Double](repeating: 0, count: 6)
+            smoothed = 0
+            power = 0
+            armed = false
+            quietUntil = t + 4
+            return
+        }
+        // While it settles after a move, follow the phone's new resting tilt exactly.
+        if t < quietUntil {
+            baseline = g
+            return
+        }
+
+        // Slow baseline: about 15 seconds, much slower than a breath.
+        let k = dt / 15
+        b = (b.x + k * d.x, b.y + k * d.y, b.z + k * d.z)
+        baseline = b
+        d = (g.x - b.x, g.y - b.y, g.z - b.z)
+
+        // Which way does the phone rock? Track the covariance and its main direction.
+        let c = dt / 20
+        let terms = [d.x * d.x, d.y * d.y, d.z * d.z, d.x * d.y, d.x * d.z, d.y * d.z]
+        for i in 0..<6 { cov[i] += c * (terms[i] - cov[i]) }
+        var v = axis
+        for _ in 0..<2 {
+            let nx = cov[0] * v.x + cov[3] * v.y + cov[4] * v.z
+            let ny = cov[3] * v.x + cov[1] * v.y + cov[5] * v.z
+            let nz = cov[4] * v.x + cov[5] * v.y + cov[2] * v.z
+            let n = (nx * nx + ny * ny + nz * nz).squareRoot()
+            if n > 1e-12 { v = (nx / n, ny / n, nz / n) }
+        }
+        // Keep the axis pointing the same way so the signal doesn't flip.
+        if v.x * axis.x + v.y * axis.y + v.z * axis.z < 0 { v = (-v.x, -v.y, -v.z) }
+        axis = v
+
+        let s = d.x * v.x + d.y * v.y + d.z * v.z
+        // Smooth out anything faster than about one swing a second.
+        smoothed += min(1, dt / 0.25) * (s - smoothed)
+        power += (dt / 12) * (smoothed * smoothed - power)
+        let rms = power.squareRoot()
+
+        trace.append((t, smoothed))
+        trace.removeAll { t - $0.t > 30 }
+        breathTimes.removeAll { t - $0 > 90 }
+
+        guard t - (start ?? t) > 8 else {
+            quality = .settling
+            return
+        }
+        guard rms >= floor else {
+            quality = .weak
+            armed = false
+            return
+        }
+        quality = .good
+        let threshold = 0.6 * rms
+        if smoothed < -threshold { armed = true }
+        if armed, smoothed > threshold, t - lastBreath >= minimumGap {
+            breathTimes.append(t)
+            totalBreaths += 1
+            lastBreath = t
+            armed = false
+        }
+    }
+
+    /// Breaths per minute from the gaps between recent breaths (median, so one missed or
+    /// extra breath doesn't swing it), once there are enough to tell.
+    func breathsPerMinute(now: Double) -> Double? {
+        let recent = breathTimes.filter { now - $0 <= 60 }
+        guard recent.count >= 3 else { return nil }
+        let gaps = zip(recent.dropFirst(), recent).map { $0 - $1 }.sorted()
+        let median = gaps[gaps.count / 2]
+        return median > 0 ? 60 / median : nil
+    }
+}

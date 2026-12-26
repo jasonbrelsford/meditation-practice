@@ -183,7 +183,7 @@ struct SessionView: View {
             sessionElapsed: player.totalElapsed,
             phase: player.step.phase,
             stillness: watch.isLive ? min(body_.stillness ?? 1, watch.wristStillness ?? 1) : body_.stillness,
-            headDriftDegrees: head.driftDegrees,
+            headDriftDegrees: options.lyingDown ? nil : head.driftDegrees,
             breathsPerMinute: body_.breathsPerMinute,
             heartRate: watch.isLive ? watch.heartRate : nil
         )

@@ -69,6 +69,7 @@ enum Prefs {
     static let guidance = "guidance"
     static let sound = "sound"
     static let soundLevel = "soundLevel"
+    static let lyingDown = "lyingDown"
 }
 
 enum GuideVoice {
