@@ -38,6 +38,11 @@ export function textHash(text) {
   return (h >>> 0).toString(16);
 }
 
+/// Real speech runs well above 150 bytes of MP3 a character; silence comes in far below.
+export function tooSmall(bytes, text) {
+  return bytes < 1500 + 150 * text.length;
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 async function record(env) {
@@ -55,9 +60,15 @@ async function record(env) {
     if (spent + cost > cap) break; // keep the order: wait for tomorrow rather than skip ahead
     const audio = await env.AI.run(env.MODEL, { text: job.text, speaker: job.voice.speaker, encoding: "mp3" }, { returnRawResponse: true });
     const bytes = new Uint8Array(await audio.arrayBuffer());
-    if (!audio.ok || bytes.length < 1000) throw new Error(`recording ${job.voice.id}/${job.clip} failed: ${audio.status}`);
+    if (!audio.ok) throw new Error(`recording ${job.voice.id}/${job.clip} failed: ${audio.status}`);
+    // A clip far too small for its text is silence (Pandora's "Bye-hway." came back as 2.4 KB of it).
+    if (tooSmall(bytes.length, job.text)) throw new Error(`recording ${job.voice.id}/${job.clip} looks silent: ${bytes.length} bytes`);
     let bin = "";
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    // The same audio as another of this voice's lines means the model failed on one of them.
+    const twin = await env.DB.prepare("SELECT clip FROM clips WHERE voice = ? AND clip != ? AND audio_b64 = ?")
+      .bind(job.voice.id, job.clip, btoa(bin)).first();
+    if (twin) throw new Error(`recording ${job.voice.id}/${job.clip} is identical to ${twin.clip}`);
     spent += cost;
     made += 1;
     await env.DB.batch([
