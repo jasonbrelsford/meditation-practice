@@ -22,7 +22,9 @@ struct SessionView: View {
 
     init(practice: Practice, options: SessionOptions) {
         self.options = options
-        _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn, guideVoice: VoicePlayer.resolve(options.guideVoice)))
+        _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn,
+                                                  guideVoice: VoicePlayer.resolve(options.guideVoice),
+                                                  sound: options.sound, soundLevel: options.soundLevel))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         var coach = Coach()
         coach.enabled = options.coachOn
@@ -32,20 +34,26 @@ struct SessionView: View {
     var body: some View {
         VStack(spacing: 16) {
             header
-            OrbitDiagramView(
-                focus: player.step.focus,
-                previous: player.previousFocus,
-                progress: player.stepProgress,
-                naming: naming
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 8)
-            .layoutPriority(1)
+            if player.practice.kind == .openSit {
+                SitClock(player: player, sound: options.sound)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
+            } else {
+                OrbitDiagramView(
+                    focus: player.step.focus,
+                    previous: player.previousFocus,
+                    progress: player.stepProgress,
+                    naming: naming
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 8)
+                .layoutPriority(1)
+            }
 
             VStack(spacing: 8) {
-                Text(player.step.title)
+                Text(player.isOvertime ? "Keep sitting" : player.step.title)
                     .font(.title2.weight(.semibold))
-                Text(player.step.detail)
+                Text(player.isOvertime ? "Your time is up. Stay as long as you like, and tap Finish when you're done." : player.step.detail)
                     .font(.body)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -82,7 +90,8 @@ struct SessionView: View {
         .sheet(isPresented: $showSummary) {
             SummaryView(
                 practiceTitle: player.practice.title,
-                seconds: player.totalElapsed,
+                seconds: player.totalElapsed + player.overtime,
+                extraSeconds: player.overtime,
                 stillShare: body_.stillShare,
                 breathsPerMinute: body_.averageBreathsPerMinute,
                 startHeartRate: startHeartRate,
@@ -105,7 +114,7 @@ struct SessionView: View {
             }
             .accessibilityLabel("End session")
             Spacer()
-            Text(timeString(player.remaining))
+            Text(player.isOvertime ? "+" + timeString(player.overtime) : timeString(player.remaining))
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
             Spacer()
@@ -119,7 +128,32 @@ struct SessionView: View {
         .padding(.horizontal)
     }
 
+    @ViewBuilder
     private var controls: some View {
+        if player.isOvertime {
+            Button {
+                player.finishOvertime()
+            } label: {
+                Text("Finish")
+                    .font(.headline)
+                    .frame(maxWidth: 220)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.bottom, 8)
+        } else if player.practice.kind == .openSit {
+            Button { player.togglePause() } label: {
+                Image(systemName: player.isPaused ? "play.circle.fill" : "pause.circle.fill")
+                    .font(.system(size: 56))
+            }
+            .accessibilityLabel(player.isPaused ? "Resume" : "Pause")
+            .padding(.bottom, 8)
+        } else {
+            stepControls
+        }
+    }
+
+    private var stepControls: some View {
         HStack(spacing: 48) {
             Button { player.back() } label: {
                 Image(systemName: "backward.end.fill").font(.title2)
@@ -143,6 +177,8 @@ struct SessionView: View {
         if startHeartRate == nil, watch.isLive, player.totalElapsed > 20 {
             startHeartRate = watch.heartRate
         }
+        // Coaching speaks only where the practice allows it, and not past the set time.
+        guard player.practice.allowsCoaching, !player.isOvertime else { return }
         let reading = Coach.Reading(
             sessionElapsed: player.totalElapsed,
             phase: player.step.phase,
@@ -159,7 +195,7 @@ struct SessionView: View {
 
     private func endEarly() {
         player.stop()
-        if player.totalElapsed > 60 {
+        if player.totalElapsed + player.overtime > 60 {
             showSummary = true
         } else {
             dismiss()
@@ -171,7 +207,8 @@ struct SessionView: View {
         saved = true
         modelContext.insert(SessionRecord(
             practiceTitle: player.practice.title,
-            seconds: player.totalElapsed,
+            seconds: player.totalElapsed + player.overtime,
+            extraSeconds: player.overtime,
             stillShare: body_.stillShare,
             breathsPerMinute: body_.averageBreathsPerMinute,
             startHeartRate: startHeartRate,
@@ -258,6 +295,7 @@ struct SensorStrip: View {
 struct SummaryView: View {
     let practiceTitle: String
     let seconds: Double
+    var extraSeconds: Double = 0
     let stillShare: Double?
     let breathsPerMinute: Double?
     let startHeartRate: Double?
@@ -273,6 +311,9 @@ struct SummaryView: View {
                 Section {
                     LabeledContent("Practice", value: practiceTitle)
                     LabeledContent("Time", value: "\(max(1, Int(seconds / 60))) min")
+                    if extraSeconds >= 30 {
+                        LabeledContent("Past your set time", value: "\(max(1, Int((extraSeconds / 60).rounded()))) min")
+                    }
                     if let stillShare {
                         LabeledContent("Still", value: "\(Int(stillShare * 100))% of the time")
                     }
@@ -304,5 +345,53 @@ struct SummaryView: View {
                 }
             }
         }
+    }
+}
+
+/// The open sit's screen: a slow ring for the set time, the time sat, and the breath when paced.
+struct SitClock: View {
+    let player: SessionPlayer
+    let sound: SoundChoice
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height) * 0.8
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.secondary.opacity(0.15), lineWidth: 10)
+                    Circle()
+                        .trim(from: 0, to: player.isOvertime ? 1 : player.totalProgress)
+                        .stroke(Color.accentColor.opacity(player.isOvertime ? 0.35 : 0.7),
+                                style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: SessionPlayer.tick), value: player.totalProgress)
+                    VStack(spacing: 4) {
+                        Text(minutes(player.totalElapsed + player.overtime))
+                            .font(.system(size: 44, weight: .light).monospacedDigit())
+                        Text(player.isOvertime
+                             ? "\(minutes(player.overtime)) past your time"
+                             : "of \(Int((player.practice.totalSeconds / 60).rounded())) min")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: side, height: side)
+                if sound.isBeat {
+                    Label(player.soundUsesHeadphones ? "Headphones: binaural beat" : "Speaker: beat without headphones",
+                          systemImage: player.soundUsesHeadphones ? "headphones" : "speaker.wave.2")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func minutes(_ seconds: Double) -> String {
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
     }
 }

@@ -15,23 +15,37 @@ final class SessionPlayer {
     private(set) var totalElapsed: Double = 0
     private(set) var isPaused = false
     private(set) var isFinished = false
+    /// An open-ended practice past its set time: the person keeps sitting until they finish.
+    private(set) var isOvertime = false
+    /// Seconds sat past the set time.
+    private(set) var overtime: Double = 0
     private(set) var hasStarted = false
     /// The point the ball is leaving, so the diagram can slide it to the new one.
     private(set) var previousFocus: FocusPoint?
 
     @ObservationIgnored private var timer: Timer?
+    /// When the clock last moved, so long sessions keep real time even if the timer fires late
+    /// (iOS can bunch up timers while the screen is locked).
+    @ObservationIgnored private var lastTick: Date?
     @ObservationIgnored private let voice: VoicePlayer
+    @ObservationIgnored private let soundscape: Soundscape
     @ObservationIgnored private let bell = Bell()
     @ObservationIgnored private let haptics = UIImpactFeedbackGenerator(style: .soft)
 
     static let tick: Double = 0.1
 
-    init(practice: Practice, voiceOn: Bool, bellOn: Bool, guideVoice: String? = nil) {
+    init(practice: Practice, voiceOn: Bool, bellOn: Bool, guideVoice: String? = nil,
+         sound: SoundChoice = .none, soundLevel: Double = 0.35) {
         self.practice = practice
         self.voiceOn = voiceOn
         self.bellOn = bellOn
         self.voice = VoicePlayer(voice: guideVoice)
+        let pace = practice.steps.first(where: { $0.pace != nil })?.pace ?? .settling
+        self.soundscape = Soundscape(choice: sound, level: soundLevel, inhale: pace.inhale, exhale: pace.exhale)
     }
+
+    /// Whether a beat sound is playing as binaural beats (headphones) rather than on the speaker.
+    var soundUsesHeadphones: Bool { soundscape.usesHeadphones }
 
     var step: Step { practice.steps[stepIndex] }
     var stepCount: Int { practice.steps.count }
@@ -57,6 +71,7 @@ final class SessionPlayer {
         try? audio.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
         try? audio.setActive(true)
         UIApplication.shared.isIdleTimerDisabled = true
+        soundscape.start()
         haptics.prepare()
         announce()
         timer = Timer.scheduledTimer(withTimeInterval: Self.tick, repeats: true) { [weak self] _ in
@@ -71,13 +86,23 @@ final class SessionPlayer {
         } else {
             voice.resume()
         }
+        soundscape.setPaused(isPaused)
     }
 
     func skip() {
+        guard !isOvertime else { return }
         moveTo(stepIndex + 1)
     }
 
+    /// End an open-ended sit that has gone past its set time.
+    func finishOvertime() {
+        guard isOvertime else { return }
+        isOvertime = false
+        finish()
+    }
+
     func back() {
+        guard !isOvertime else { return }
         if stepElapsed > 3 || stepIndex == 0 {
             totalElapsed -= stepElapsed
             stepElapsed = 0
@@ -92,6 +117,7 @@ final class SessionPlayer {
         timer = nil
         voice.stop()
         bell.stop()
+        soundscape.stop()
         UIApplication.shared.isIdleTimerDisabled = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -105,9 +131,16 @@ final class SessionPlayer {
     }
 
     private func advanceClock() {
-        guard hasStarted, !isPaused, !isFinished else { return }
-        stepElapsed += Self.tick
-        totalElapsed += Self.tick
+        let now = Date()
+        let dt = min(2, max(0, now.timeIntervalSince(lastTick ?? now)))
+        lastTick = now
+        guard hasStarted, !isPaused, !isFinished, dt > 0 else { return }
+        if isOvertime {
+            overtime += dt
+            return
+        }
+        stepElapsed += dt
+        totalElapsed += dt
         if stepElapsed >= step.seconds {
             moveTo(stepIndex + 1)
         }
@@ -116,7 +149,11 @@ final class SessionPlayer {
     private func moveTo(_ index: Int) {
         guard index >= 0 else { return }
         guard index < practice.steps.count else {
-            finish()
+            if practice.openEnded {
+                beginOvertime()
+            } else {
+                finish()
+            }
             return
         }
         previousFocus = step.focus
@@ -128,9 +165,23 @@ final class SessionPlayer {
         announce()
     }
 
+    /// The set time is up: ring the bell, say the closing words, and keep sitting.
+    private func beginOvertime() {
+        totalElapsed = practice.totalSeconds
+        stepElapsed = step.seconds
+        isOvertime = true
+        // The end bell rings even with bells off for the session's steps: it is how the person knows the time is up.
+        bell.ring()
+        haptics.impactOccurred(intensity: 0.7)
+        if voiceOn, !practice.endClips.isEmpty {
+            voice.play(practice.endClips, after: 2.5)
+        }
+    }
+
     private func finish() {
         isFinished = true
         totalElapsed = practice.totalSeconds
+        soundscape.setPaused(true)
         timer?.invalidate()
         timer = nil
         UIApplication.shared.isIdleTimerDisabled = false

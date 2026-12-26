@@ -12,6 +12,10 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.placement) private var placement: BodySensor.Placement = .lap
     @AppStorage(Prefs.standMinutes) private var standMinutes = 8
     @AppStorage(Prefs.guideVoice) private var guideVoice = ""
+    @AppStorage(Prefs.sitMinutes) private var sitMinutes = 30
+    @AppStorage(Prefs.guidance) private var guidance: Guidance = .light
+    @AppStorage(Prefs.sound) private var sound: SoundChoice = .none
+    @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
 
     @State private var running: Practice?
 
@@ -21,8 +25,14 @@ struct PracticeSetupView: View {
             return PracticeLibrary.smallCirculation(rounds: rounds, pace: pace, naming: naming)
         case .standingRoot:
             return PracticeLibrary.standingRoot(minutes: standMinutes, naming: naming)
+        case .openSit:
+            return PracticeLibrary.openSit(minutes: sitMinutes, guidance: guidance)
         }
     }
+
+    /// In an open sit the guidance choice decides whether the voice speaks, and bells always ring.
+    private var speaks: Bool { kind == .openSit ? guidance != .silent : voiceOn }
+    private var rings: Bool { kind == .openSit ? true : bellOn }
 
     var body: some View {
         Form {
@@ -32,7 +42,22 @@ struct PracticeSetupView: View {
             }
 
             Section("Session") {
-                if kind == .smallCirculation {
+                if kind == .openSit {
+                    Stepper(value: $sitMinutes, in: 5...120, step: 5) {
+                        Text("Length: \(sitMinutes) min")
+                    }
+                    Picker("Guidance", selection: $guidance) {
+                        ForEach(Guidance.allCases) { Text($0.label).tag($0) }
+                    }
+                    Text(guidance.note).font(.footnote).foregroundStyle(.secondary)
+                    if guidance != .silent {
+                        NavigationLink {
+                            VoicePickerView()
+                        } label: {
+                            LabeledContent("Guide voice", value: VoicePickerView.label(for: guideVoice))
+                        }
+                    }
+                } else if kind == .smallCirculation {
                     Stepper("Rounds: \(rounds)", value: $rounds, in: 1...20)
                     Picker("Pace", selection: $pace) {
                         ForEach(OrbitPace.allCases) { Text($0.label).tag($0) }
@@ -40,18 +65,37 @@ struct PracticeSetupView: View {
                 } else {
                     Stepper("Minutes: \(standMinutes)", value: $standMinutes, in: 5...30)
                 }
-                Picker("Point names", selection: $naming) {
-                    ForEach(PointNaming.allCases) { Text($0.label).tag($0) }
+                if kind != .openSit {
+                    Picker("Point names", selection: $naming) {
+                        ForEach(PointNaming.allCases) { Text($0.label).tag($0) }
+                    }
+                    Toggle("Voice", isOn: $voiceOn)
+                    if voiceOn {
+                        NavigationLink {
+                            VoicePickerView()
+                        } label: {
+                            LabeledContent("Guide voice", value: VoicePickerView.label(for: guideVoice))
+                        }
+                    }
+                    Toggle("Bell", isOn: $bellOn)
                 }
-                Toggle("Voice", isOn: $voiceOn)
-                if voiceOn {
-                    NavigationLink {
-                        VoicePickerView()
-                    } label: {
-                        LabeledContent("Guide voice", value: VoicePickerView.label(for: guideVoice))
+            }
+
+            Section {
+                Picker("Sound", selection: $sound) {
+                    ForEach(SoundChoice.allCases) { Text($0.label).tag($0) }
+                }
+                if sound != .none {
+                    LabeledContent("Level") {
+                        Slider(value: $soundLevel, in: 0.05...1)
+                            .frame(maxWidth: 180)
+                            .accessibilityLabel("Sound level")
                     }
                 }
-                Toggle("Bell", isOn: $bellOn)
+            } header: {
+                Text("Background sound")
+            } footer: {
+                Text("\(sound.note) Keep the volume low. Don't use it while driving. If you have epilepsy, a hearing condition or a heart condition, check with your doctor first.")
             }
 
             Section {
@@ -82,11 +126,13 @@ struct PracticeSetupView: View {
             SessionView(
                 practice: practice,
                 options: SessionOptions(
-                    voiceOn: voiceOn,
-                    bellOn: bellOn,
+                    voiceOn: speaks,
+                    bellOn: rings,
                     coachOn: coachOn,
                     placement: placement,
-                    guideVoice: guideVoice
+                    guideVoice: guideVoice,
+                    sound: sound,
+                    soundLevel: soundLevel
                 )
             )
         }
@@ -99,4 +145,6 @@ struct SessionOptions {
     var coachOn: Bool
     var placement: BodySensor.Placement
     var guideVoice: String = ""
+    var sound: SoundChoice = .none
+    var soundLevel: Double = 0.35
 }

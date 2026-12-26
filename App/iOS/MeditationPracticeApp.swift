@@ -21,6 +21,8 @@ final class SessionRecord {
     var date: Date
     var practiceTitle: String
     var seconds: Double
+    /// Seconds sat past the set time in an open sit (already included in `seconds`).
+    var extraSeconds: Double = 0
     /// Share of the session the body was still, 0...1.
     var stillShare: Double?
     var breathsPerMinute: Double?
@@ -32,6 +34,7 @@ final class SessionRecord {
         date: Date = .now,
         practiceTitle: String,
         seconds: Double,
+        extraSeconds: Double = 0,
         stillShare: Double? = nil,
         breathsPerMinute: Double? = nil,
         startHeartRate: Double? = nil,
@@ -41,6 +44,7 @@ final class SessionRecord {
         self.date = date
         self.practiceTitle = practiceTitle
         self.seconds = seconds
+        self.extraSeconds = extraSeconds
         self.stillShare = stillShare
         self.breathsPerMinute = breathsPerMinute
         self.startHeartRate = startHeartRate
@@ -61,6 +65,10 @@ enum Prefs {
     static let standMinutes = "standMinutes"
     /// A recorded voice's id, or GuideVoice.phone. Empty means the first recorded voice.
     static let guideVoice = "guideVoice"
+    static let sitMinutes = "sitMinutes"
+    static let guidance = "guidance"
+    static let sound = "sound"
+    static let soundLevel = "soundLevel"
 }
 
 enum GuideVoice {
