@@ -67,7 +67,8 @@ final class Soundscape {
 
     init(layers: Set<SoundLayer>, level: Double, inhale: Double = 4, exhale: Double = 6) {
         state.layers = layers
-        state.targetGain = Float(max(0, min(1, level))) * 2.5
+        baseLevel = max(0, min(1, level))
+        state.targetGain = Float(baseLevel) * 2.5
         state.inhale = inhale
         state.exhale = exhale
         state.binaural = Self.headphonesConnected()
@@ -117,7 +118,22 @@ final class Soundscape {
     /// Change the sounds while playing: each one fades in or out over about three seconds.
     func setLayers(_ layers: Set<SoundLayer>) { state.layers = layers }
 
-    func setLevel(_ level: Double) { state.targetGain = Float(max(0, min(1, level))) * 2.5 }
+    func setLevel(_ level: Double) {
+        baseLevel = max(0, min(1, level))
+        state.targetGain = Float(baseLevel * levelScale) * 2.5
+    }
+
+    private var baseLevel: Double = 0.35
+    private var levelScale: Double = 1
+
+    /// Turns everything down by `scale` (0 to 1) on top of the chosen level, for a slow fade at the end.
+    func setLevelScale(_ scale: Double) {
+        levelScale = max(0, min(1, scale))
+        state.targetGain = Float(baseLevel * levelScale) * 2.5
+    }
+
+    /// With bells off, the distant bowls stay silent even if their switch is on.
+    func setBellsOff(_ off: Bool) { state.bellsOff = off }
 
     /// How much the breath swell takes off at the bottom of the breath, 0 to 0.6 (0.37 is about 4 dB).
     func setSwellDepth(_ depth: Double) { state.swellDepth = Float(max(0, min(0.6, depth))) }
@@ -220,6 +236,7 @@ final class SynthState: @unchecked Sendable {
     var lockPhase: Double = 0
 
     var swellDepth: Float = 0.37
+    var bellsOff = false
     var chimeRequests: UInt32 = 0
     var chimeRising = true
     private var chimesPlayed: UInt32 = 0
@@ -513,6 +530,7 @@ final class SynthState: @unchecked Sendable {
         }
         let bits = mask
         for k in want.indices { want[k] = bits & (1 << k) != 0 ? 1 : 0 }
+        if bellsOff { want[Self.iBowls] = 0 }
         // The heartbeat and breath rates change slowly, so they're read once per buffer.
         detune = max(0.3, min(0.75, pulseRate / 120))
         let breathRate = locked ? lockRate : max(2, min(30, swellRate))

@@ -5,7 +5,7 @@ import SwiftUI
 struct PatternsView: View {
     @Query(sort: \SessionRecord.date, order: .reverse) private var records: [SessionRecord]
 
-    private var computed: PracticePatterns { PracticePatterns(sits: records.map(\.features)) }
+    private var computed: PracticePatterns { PracticePatterns(sits: records.filter { !$0.sleep }.map(\.features)) }
 
     var body: some View {
         List {

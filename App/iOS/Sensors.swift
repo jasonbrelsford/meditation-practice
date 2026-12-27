@@ -183,6 +183,19 @@ final class WatchLink: NSObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
+    /// Ask the Watch to end its session quietly, for example when a sleep sit ends by itself.
+    func requestWatchStop() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        let message = [WatchKeys.command: "stop"]
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(message, replyHandler: nil) { _ in
+                WCSession.default.transferUserInfo(message)
+            }
+        } else {
+            WCSession.default.transferUserInfo(message)
+        }
+    }
+
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}

@@ -4,6 +4,7 @@ import SwiftUI
 struct SoundSettingsView: View {
     @AppStorage(Prefs.soundLayers) private var saved = SoundLayer.defaults.saved
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
+    @AppStorage(Prefs.bell) private var bellsOn = true
 
     private var layers: Set<SoundLayer> { Set(saved: saved) }
 
@@ -21,6 +22,17 @@ struct SoundSettingsView: View {
     var body: some View {
         Form {
             Section {
+                Toggle(isOn: $bellsOn) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Bells")
+                        Text("The bell at the start and end of a sit, the bells every 15 minutes in Silent, the bells in the guided practices, and the distant bowls. Off, sits start and end quietly, with a soft tap on the phone at the end.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("The chord itself has no bell in it: it's held notes that swell, with no strike.")
+            }
+            Section {
                 ForEach(SoundLayer.allCases) { layer in
                     Toggle(isOn: binding(layer)) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -28,7 +40,7 @@ struct SoundSettingsView: View {
                             Text(layer.note).font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .disabled(layer.needsChord && !layers.contains(.chord))
+                    .disabled((layer.needsChord && !layers.contains(.chord)) || (layer == .bowls && !bellsOn))
                 }
             } header: {
                 Text("Sounds")

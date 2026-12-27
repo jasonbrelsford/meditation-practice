@@ -59,7 +59,19 @@ final class SessionPlayer {
         let pace = practice.steps.first(where: { $0.pace != nil })?.pace ?? .settling
         self.soundscape = Soundscape(layers: layers, level: soundLevel, inhale: pace.inhale, exhale: pace.exhale)
         self.layers = layers
+        if practice.isSleep { self.bellOn = false; self.voiceOn = false }
+        soundscape.setBellsOff(!self.bellOn)
     }
+
+    /// The bells switch, from settings or the speaker button during a sit. In a sleep sit they stay off.
+    func setBellsOn(_ on: Bool) {
+        bellOn = on && !practice.isSleep
+        soundscape.setBellsOff(!bellOn)
+        if !bellOn { bell.stop() }
+    }
+
+    /// How long the sound takes to fade away at the end of a sleep sit.
+    static let sleepFade: Double = 180
 
     /// Start the breath swell from the wearer's own breathing, counted in their last breathing test.
     func setBreathBaseline(_ breathsPerMinute: Double?) {
@@ -91,7 +103,10 @@ final class SessionPlayer {
         soundscape.setSwellDepth(swellDepth)
     }
 
-    func chime(rising: Bool) { soundscape.chime(rising: rising) }
+    func chime(rising: Bool) {
+        guard !practice.isSleep else { return }
+        soundscape.chime(rising: rising)
+    }
 
     /// The guide stops speaking: anything playing now stops.
     func hush() { voice.stop() }
@@ -145,7 +160,8 @@ final class SessionPlayer {
             try? audio.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers, .duckOthers])
         }
         try? audio.setActive(true)
-        UIApplication.shared.isIdleTimerDisabled = true
+        // A sleep sit lets the screen go dark; the sound keeps playing with the phone locked.
+        UIApplication.shared.isIdleTimerDisabled = !practice.isSleep
         soundscape.start()
         haptics.prepare()
         announce()
@@ -200,7 +216,7 @@ final class SessionPlayer {
     /// Play an extra line (a coaching cue) without moving the session on.
     /// It is skipped if the guide is already talking.
     func say(clip: String) {
-        guard voiceOn, !isPaused, !isFinished else { return }
+        guard voiceOn, !practice.isSleep, !isPaused, !isFinished else { return }
         if voice.isPlaying { return }
         voice.play([clip])
     }
@@ -221,6 +237,10 @@ final class SessionPlayer {
         playedSeconds += dt
         for layer in layers { layerSeconds[layer, default: 0] += dt }
         soundscape.setTimeLeft(remaining)
+        if practice.isSleep {
+            // Fade away over the last few minutes, so the end can't wake anyone.
+            soundscape.setLevelScale(min(1, remaining / Self.sleepFade))
+        }
         // While a step guides the breath on screen, the swell and pacer keep in step with it.
         if let pace = step.pace {
             let cycle = pace.inhale + pace.exhale
@@ -259,9 +279,9 @@ final class SessionPlayer {
         soundscape.holdBowls(seconds: 25)
         stepElapsed = step.seconds
         isOvertime = true
-        // The end bell rings even with bells off for the session's steps: it is how the person knows the time is up.
-        bell.ring()
-        haptics.impactOccurred(intensity: 0.7)
+        // The end bell, unless bells are off; then a soft tap says the time is up.
+        if bellOn { bell.ring() }
+        haptics.impactOccurred(intensity: bellOn ? 0.7 : 0.5)
         if voiceOn, !practice.endClips.isEmpty {
             voice.play(practice.endClips, after: 2.5)
         }
@@ -281,7 +301,7 @@ final class SessionPlayer {
             soundscape.holdBowls(seconds: 20)
             bell.ring()
         }
-        if step.focus != nil {
+        if step.focus != nil, !practice.isSleep {
             haptics.impactOccurred(intensity: 0.5)
         }
         guard voiceOn, !step.clips.isEmpty else {

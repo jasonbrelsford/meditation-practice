@@ -260,6 +260,28 @@ enum PracticeLibrary {
         return practice
     }
 
+    // MARK: - Drift off to sleep
+
+    /// An hour to fall asleep in: no voice, no bells, no taps, no coaching. It ends by itself after the hour,
+    /// with the sound fading away over the last few minutes, and doesn't keep going past the end.
+    static func sleepSit(lyingDown: Bool = true) -> Practice {
+        var practice = openSit(minutes: 60, guidance: .silent, lyingDown: lyingDown)
+        for i in practice.steps.indices {
+            practice.steps[i].bell = false
+            practice.steps[i].clips = []
+            practice.steps[i].cue = ""
+            practice.steps[i].title = "Drift off"
+            practice.steps[i].detail = "Let yourself sleep. Orbit fades out and stops by itself after an hour."
+        }
+        practice.title = "Drift off to sleep"
+        practice.subtitle = "An hour of sound to fall asleep to. It fades and stops by itself."
+        practice.openEnded = false
+        practice.endClips = []
+        practice.allowsCoaching = false
+        practice.isSleep = true
+        return practice
+    }
+
     // MARK: - Closing
 
     /// Every practice ends the same way: gather at the lower belly, sink to the soles, rest.

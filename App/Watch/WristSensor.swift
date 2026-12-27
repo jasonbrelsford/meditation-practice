@@ -51,6 +51,10 @@ final class WristSensor: NSObject {
         }
     }
 
+    func stopIfRunning() {
+        if isRunning { stop() }
+    }
+
     func stop() {
         session?.end()
         motion.stopDeviceMotionUpdates()
@@ -160,4 +164,13 @@ extension WristSensor: HKLiveWorkoutBuilderDelegate {
 
 extension WristSensor: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+
+    // The phone asks the Watch to end its session (a sleep sit ending by itself). No sound, no tap.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        if message[WatchKeys.command] as? String == "stop" { Task { @MainActor in self.stopIfRunning() } }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if userInfo[WatchKeys.command] as? String == "stop" { Task { @MainActor in self.stopIfRunning() } }
+    }
 }

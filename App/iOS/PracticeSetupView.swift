@@ -18,6 +18,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.soundLayers) private var soundLayers = SoundLayer.defaults.saved
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
     @AppStorage(Prefs.lyingDown) private var lyingDown = false
+    @AppStorage(Prefs.sleepMode) private var sleepMode = false
 
     @State private var running: Practice?
 
@@ -28,6 +29,7 @@ struct PracticeSetupView: View {
         case .standingRoot:
             return PracticeLibrary.standingRoot(minutes: standMinutes, naming: naming)
         case .openSit:
+            if sleepMode { return PracticeLibrary.sleepSit(lyingDown: lyingDown) }
             return PracticeLibrary.openSit(minutes: sitMinutes, guidance: guidance, lyingDown: lyingDown)
         case .path:
             return PracticeLibrary.pathStage(stage, minutes: pathMinutes ?? stage.defaultMinutes,
@@ -45,7 +47,8 @@ struct PracticeSetupView: View {
 
     /// In an open sit the guidance choice decides whether the voice speaks, and bells always ring.
     private var speaks: Bool { isSitKind ? guidance != .silent : voiceOn }
-    private var rings: Bool { isSitKind ? true : bellOn }
+    private var rings: Bool { bellOn }
+    private var sleeping: Bool { kind == .openSit && sleepMode }
     /// Lying down, the phone goes on the belly to follow the breath.
     private var lying: Bool { isSitKind && lyingDown }
 
@@ -57,6 +60,14 @@ struct PracticeSetupView: View {
             }
 
             Section("Session") {
+                if kind == .openSit {
+                    Toggle("Drift off to sleep", isOn: $sleepMode)
+                    if sleepMode {
+                        Text("For falling asleep. No bells, no voice, no taps, and the screen can go dark. The sound fades away over the last 3 minutes, and the sit ends by itself after 1 hour.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if isSitKind {
                     Picker("Position", selection: $lyingDown) {
                         Text("Sitting").tag(false)
@@ -69,14 +80,18 @@ struct PracticeSetupView: View {
                             .foregroundStyle(.secondary)
                         NavigationLink("Try the 2-minute breathing test first") { BreathTestView() }
                     }
+                    if sleeping {
+                        LabeledContent("Length", value: "1 hour, then it stops")
+                    } else {
                     Stepper(value: minutesBinding, in: 5...120, step: 5) {
                         Text("Length: \(minutesBinding.wrappedValue) min")
                     }
                     Picker("Guidance", selection: $guidance) {
                         ForEach(Guidance.allCases) { Text($0.label).tag($0) }
                     }
-                    Text(guidance.note).font(.footnote).foregroundStyle(.secondary)
-                    if guidance != .silent {
+                    Text(guidance.note(bells: bellOn)).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if guidance != .silent && !sleeping {
                         NavigationLink {
                             VoicePickerView()
                         } label: {
@@ -103,7 +118,9 @@ struct PracticeSetupView: View {
                             LabeledContent("Guide voice", value: VoicePickerView.label(for: guideVoice))
                         }
                     }
-                    Toggle("Bell", isOn: $bellOn)
+                }
+                if !sleeping {
+                    Toggle("Bells", isOn: $bellOn)
                 }
             }
 
@@ -127,7 +144,7 @@ struct PracticeSetupView: View {
             } header: {
                 Text("Noticing")
             } footer: {
-                Text("The phone feels how still you are, and counts your breaths when it rests on your belly. AirPods notice your head drifting. An Apple Watch adds heart rate. Coaching speaks up at most once every 90 seconds. Nothing leaves your phone.")
+                Text("The phone feels how still you are, and counts your breaths when it rests on your belly. AirPods notice your head drifting. An Apple Watch adds heart rate. Coaching speaks only when a reading calls for it, at most once every 5 minutes. Nothing leaves your phone.")
             }
 
             Section {
@@ -147,9 +164,9 @@ struct PracticeSetupView: View {
             SessionView(
                 practice: practice,
                 options: SessionOptions(
-                    voiceOn: speaks,
-                    bellOn: rings,
-                    coachOn: coachOn,
+                    voiceOn: speaks && !sleeping,
+                    bellOn: rings && !sleeping,
+                    coachOn: coachOn && !sleeping,
                     placement: lying ? .belly : placement,
                     lyingDown: lying,
                     guidance: isSitKind ? guidance : nil,

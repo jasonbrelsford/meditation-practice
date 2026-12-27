@@ -45,6 +45,8 @@ struct Practice: Identifiable, Hashable {
     var endClips: [String] = []
     /// Whether coaching lines may be spoken. Off for quiet sits.
     var allowsCoaching = true
+    /// An hour to fall asleep in: nothing may wake you, and it ends by itself.
+    var isSleep = false
     /// The stage of the Deepening path, or 0 for other practices.
     var pathStage = 0
     /// Sits that show a clock instead of the points diagram.
@@ -100,11 +102,18 @@ enum Guidance: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    var note: String {
+    var note: String { note(bells: true) }
+
+    /// What this choice does, worded for whether bells are on.
+    func note(bells: Bool) -> String {
         switch self {
-        case .asNeeded: return "No voice unless you need it. A bell starts and ends the sit. The guide speaks only if your heart rate or breathing shows you could use a hand; with no Watch or breath reading, it stays silent."
+        case .asNeeded:
+            return (bells ? "No voice unless you need it. A bell starts and ends the sit." : "No voice unless you need it. The sit starts and ends quietly.")
+                + " The guide speaks only if your heart rate or breathing shows you could use a hand; with no Watch or breath reading, it stays silent."
         case .light: return "A few words to settle at the start and to ground at the end. Silence between."
-        case .silent: return "No voice. A soft bell at the start, every 15 minutes, and at the end."
+        case .silent:
+            return bells ? "No voice. A soft bell at the start, every 15 minutes, and at the end."
+                : "No voice and no bells. A soft tap on the phone at the end."
         }
     }
 }

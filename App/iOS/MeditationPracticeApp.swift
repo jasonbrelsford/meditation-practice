@@ -41,6 +41,8 @@ final class SessionRecord {
     /// Battery at the start and end of the sit, 0 to 1, so you can see what listening costs.
     var batteryStart: Double?
     var batteryEnd: Double?
+    /// A sleep sit: kept in the history, but left out of Your patterns and the resting heart rate.
+    var sleep: Bool = false
 
     /// What pattern-finding uses from this sit.
     var features: SitFeatures {
@@ -76,8 +78,10 @@ final class SessionRecord {
         pathStage: Int = 0,
         setSeconds: Double = 0,
         batteryStart: Double? = nil,
-        batteryEnd: Double? = nil
+        batteryEnd: Double? = nil,
+        sleep: Bool = false
     ) {
+        self.sleep = sleep
         self.batteryStart = batteryStart
         self.batteryEnd = batteryEnd
         self.date = date
@@ -117,6 +121,8 @@ enum Prefs {
     static let guidance = "guidanceV2"
     /// Voice commands during a sit; off until turned on, since they need the microphone.
     static let voiceCommands = "voiceCommands"
+    /// Drift off to sleep: an hour that ends by itself, with nothing that could wake you.
+    static let sleepMode = "sleepMode"
     /// What was said about changes ("I like that", "I don't want that"), as JSON.
     static let voiceFeedback = "voiceFeedback"
     static let sound = "sound"
