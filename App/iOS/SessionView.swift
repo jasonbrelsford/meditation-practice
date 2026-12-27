@@ -17,6 +17,7 @@ struct SessionView: View {
     /// The last change Orbit made, and how to undo it, for "I don't want that".
     @State private var lastChange: (words: String, kind: String, undo: (() -> Void)?)?
     @State private var batteryStart: Double?
+    @AppStorage(Prefs.bell) private var bellsOn = true
 
     @State private var player: SessionPlayer
     @State private var body_: BodySensor
@@ -35,7 +36,7 @@ struct SessionView: View {
         _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn,
                                                   guideVoice: VoicePlayer.resolve(options.guideVoice),
                                                   layers: options.layers, soundLevel: options.soundLevel,
-                                                  listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands)))
+                                                  listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands) && !practice.isSleep))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         var coach = Coach()
         coach.enabled = options.coachOn
@@ -110,8 +111,11 @@ struct SessionView: View {
         .onChange(of: soundLayers) { _, saved in player.setLayers(Set(saved: saved)) }
         .onChange(of: soundLevel) { _, level in player.setSoundLevel(level) }
         .onChange(of: player.isFinished) { _, finished in
-            if finished { showSummary = true }
+            guard finished else { return }
+            if player.practice.isSleep { endSleep() }
+            showSummary = true
         }
+        .onChange(of: bellsOn) { _, on in player.setBellsOn(on) }
         .sheet(isPresented: $showSummary) {
             SummaryView(
                 practiceTitle: player.practice.title,
@@ -121,6 +125,7 @@ struct SessionView: View {
                 breathsPerMinute: body_.averageBreathsPerMinute,
                 startHeartRate: startHeartRate,
                 endHeartRate: watch.isLive ? watch.heartRate : nil,
+                alreadySaved: player.practice.isSleep && saved,
                 battery: batteryStart.flatMap { start in Self.battery().map { (start: start, end: $0) } },
                 onSave: { note, rating in save(note: note, rating: rating) },
                 onClose: { dismiss() }
@@ -241,7 +246,7 @@ struct SessionView: View {
     private func pastRestingHeartRate() -> Double? {
         var descriptor = FetchDescriptor<SessionRecord>(sortBy: [SortDescriptor(\.date, order: .reverse)])
         descriptor.fetchLimit = 30
-        let rates = ((try? modelContext.fetch(descriptor)) ?? []).compactMap(\.endHeartRate)
+        let rates = ((try? modelContext.fetch(descriptor)) ?? []).filter { !$0.sleep }.compactMap(\.endHeartRate)
         return rates.count >= 3 ? rates.median : nil
     }
 
@@ -323,6 +328,17 @@ struct SessionView: View {
         }
     }
 
+    /// A sleep sit has ended by itself: close everything quietly and keep the record, so nothing
+    /// waits on a tap from someone who's asleep.
+    private func endSleep() {
+        listener.stop()
+        body_.stop()
+        head.stop()
+        if watch.isLive { watch.requestWatchStop() }
+        save(note: "", rating: 0)
+        player.stop()
+    }
+
     private func endEarly() {
         player.stop()
         if player.totalElapsed + player.overtime > 60 {
@@ -351,7 +367,8 @@ struct SessionView: View {
             pathStage: player.practice.pathStage,
             setSeconds: player.practice.totalSeconds,
             batteryStart: batteryStart,
-            batteryEnd: Self.battery()
+            batteryEnd: Self.battery(),
+            sleep: player.practice.isSleep
         ))
     }
 
@@ -438,6 +455,7 @@ struct SummaryView: View {
     let breathsPerMinute: Double?
     let startHeartRate: Double?
     let endHeartRate: Double?
+    var alreadySaved = false
     var battery: (start: Double, end: Double)?
     let onSave: (String, Int) -> Void
     let onClose: () -> Void
@@ -469,6 +487,12 @@ struct SummaryView: View {
                 } footer: {
                     Text("These describe the body, not the meditation. A restless day still counts.")
                 }
+                if alreadySaved {
+                    Section {
+                        Text("Saved. Sleep sits stay in your history but aren't rated or used in Your patterns.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else {
                 Section {
                     Picker("Rating", selection: $rating) {
                         Text("–").tag(0)
@@ -482,18 +506,25 @@ struct SummaryView: View {
                 } footer: {
                     Text("1 is restless, 5 is very settled. After five rated sits, Your patterns compares what went with your better sits. It all stays on this phone.")
                 }
+                }
             }
             .navigationTitle("Well done")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(note, rating)
-                        onClose()
+                if alreadySaved {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { onClose() }
                     }
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Don't save") { onClose() }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            onSave(note, rating)
+                            onClose()
+                        }
+                    }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Don't save") { onClose() }
+                    }
                 }
             }
         }

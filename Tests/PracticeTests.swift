@@ -599,4 +599,26 @@ final class PracticeTests: XCTestCase {
             XCTAssertNil(coach.evaluate(r, now: start.addingTimeInterval(Double(t))))
         }
     }
+
+    // MARK: - Bells off and drifting off to sleep
+
+    func testSleepSitIsAnHourWithNothingThatCouldWakeYou() {
+        for lying in [true, false] {
+            let sit = PracticeLibrary.sleepSit(lyingDown: lying)
+            XCTAssertEqual(sit.totalSeconds, 3600, accuracy: 0.01)
+            XCTAssertTrue(sit.isSleep)
+            XCTAssertFalse(sit.openEnded, "It stops by itself instead of waiting past the end")
+            XCTAssertFalse(sit.allowsCoaching)
+            XCTAssertTrue(sit.endClips.isEmpty)
+            XCTAssertTrue(sit.steps.allSatisfy { !$0.bell && $0.clips.isEmpty && $0.cue.isEmpty })
+        }
+    }
+
+    func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {
+        for g in Guidance.allCases {
+            XCTAssertFalse(g.note(bells: false).lowercased().contains("a bell"), "\(g)")
+            XCTAssertFalse(g.note(bells: false).lowercased().contains("soft bell"), "\(g)")
+        }
+        XCTAssertTrue(Guidance.silent.note(bells: true).contains("bell"))
+    }
 }
