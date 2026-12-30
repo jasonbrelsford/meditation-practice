@@ -21,6 +21,20 @@ The bell is synthesized. The guide's voice plays recorded clips from `App/iOS/Vo
 - Builds run on **Xcode Cloud only**. No GitHub Actions macOS runners.
 - The Watch app is embedded in the iPhone app (Embed Watch Content), so every TestFlight build carries both. Xcode Cloud sets one build number for both; the version comes from the project, so they match.
 
+## Orbit Plus
+
+Free for everyone: Small Circulation, Standing Root, Open Sit, all of Sleep, Pandora and the phone voice, the default sound, Watch heart rate and the breathing test. Orbit Plus adds the Deepening path, the four other voices, the extra sounds, Your patterns and voice commands. Nothing in the price depends on sharing data (App Review Guideline 5.1.1).
+
+The products live in App Store Connect, which sets the prices. `App/iOS/OrbitPlus.swift` lists their ids:
+
+| Product id | Type | Price |
+|---|---|---|
+| `com.brelsfordsoftware.meditationpractice.plus.monthly` | Auto-renewable, group "Orbit Plus" | $3.99 a month |
+| `com.brelsfordsoftware.meditationpractice.plus.yearly` | Auto-renewable, same group | $29.99 a year |
+| `com.brelsfordsoftware.meditationpractice.plus.lifetime` | Non-consumable | $69.99 once |
+
+Privacy policy: `docs/PRIVACY.md`.
+
 ## Docs
 
 - `docs/VOICE-RULE.md`: when the guide's voice may speak (only when needed, never on a timer).
