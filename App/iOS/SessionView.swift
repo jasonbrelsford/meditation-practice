@@ -40,7 +40,7 @@ struct SessionView: View {
         _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn,
                                                   guideVoice: VoicePlayer.resolve(options.guideVoice),
                                                   layers: options.layers, soundLevel: options.soundLevel,
-                                                  listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands) && !practice.isSleep))
+                                                  listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands) && Plus.isActive && !practice.isSleep))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         var coach = Coach()
         coach.enabled = options.coachOn
@@ -132,7 +132,7 @@ struct SessionView: View {
             checkCoach()
             learnSleep()
         }
-        .onChange(of: soundLayers) { _, saved in player.setLayers(Set(saved: saved)) }
+        .onChange(of: soundLayers) { _, saved in player.setLayers(Plus.allowedLayers(Set(saved: saved))) }
         .onChange(of: soundLevel) { _, level in player.setSoundLevel(level) }
         .onChange(of: player.isFinished) { _, finished in
             guard finished else { return }

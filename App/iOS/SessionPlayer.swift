@@ -411,8 +411,9 @@ final class VoicePlayer: NSObject {
     /// "phone" for the phone's voice, otherwise the first recorded voice.
     static func resolve(_ saved: String) -> String? {
         if saved == GuideVoice.phone { return nil }
-        if installedVoices.contains(where: { $0.id == saved }) { return saved }
-        return installedVoices.first?.id
+        if installedVoices.contains(where: { $0.id == saved }), Plus.allows(voice: saved) { return saved }
+        // Without Orbit Plus, a voice that needs it falls back to the first free one (Pandora).
+        return installedVoices.first { Plus.allows(voice: $0.id) }?.id ?? installedVoices.first?.id
     }
 
     func play(_ clips: [String], after delay: TimeInterval = 0.1) {

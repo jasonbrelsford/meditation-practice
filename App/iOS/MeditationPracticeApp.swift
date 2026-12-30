@@ -10,6 +10,8 @@ struct MeditationPracticeApp: App {
             HomeView()
                 .environment(watch)
                 .onAppear { watch.activate() }
+                // Check Orbit Plus with the App Store at launch, so a lapsed or refunded plan is noticed.
+                .task { await OrbitStore.shared.load() }
         }
         .modelContainer(for: SessionRecord.self)
     }

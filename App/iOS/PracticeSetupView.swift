@@ -194,7 +194,7 @@ struct PracticeSetupView: View {
                     lyingDown: lying,
                     guidance: isSitKind && !sleeping ? guidance : nil,
                     guideVoice: guideVoice,
-                    layers: Set(saved: soundLayers),
+                    layers: Plus.allowedLayers(Set(saved: soundLayers)),
                     soundLevel: soundLevel
                 )
             )

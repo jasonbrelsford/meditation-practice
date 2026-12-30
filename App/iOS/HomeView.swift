@@ -35,7 +35,7 @@ struct HomeView: View {
                             symbol: "moon.zzz"
                         )
                     }
-                    NavigationLink {
+                    PlusLink {
                         PathView()
                     } label: {
                         PracticeRow(
@@ -91,7 +91,7 @@ struct HomeView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         StreakRow(records: records)
-                        NavigationLink("Your patterns") { PatternsView() }
+                        PlusLink { PatternsView() } label: { Text("Your patterns") }
                         ForEach(records.prefix(20)) { record in
                             HistoryRow(record: record)
                         }
@@ -102,7 +102,12 @@ struct HomeView: View {
 
                 Section {
                     NavigationLink("Background sound") { SoundSettingsView() }
-                    NavigationLink("Voice commands") { VoiceCommandsView() }
+                    PlusLink { VoiceCommandsView() } label: { Text("Voice commands") }
+                    NavigationLink {
+                        PlusView()
+                    } label: {
+                        LabeledContent("Orbit Plus", value: OrbitStore.shared.isPlus ? "On" : "")
+                    }
                     NavigationLink("About this practice and safety") { AboutView() }
                 }
             }
