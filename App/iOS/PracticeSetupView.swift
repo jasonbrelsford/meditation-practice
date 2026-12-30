@@ -21,6 +21,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.sleepOpening) private var sleepOpening = 10
     @AppStorage(Prefs.sleepLength) private var sleepLength = 60
     @AppStorage(Prefs.sleepSettles) private var sleepSettles = ""
+    @AppStorage(Prefs.sleepVoice) private var sleepVoice = false
 
     @State private var running: Practice?
 
@@ -37,15 +38,15 @@ struct PracticeSetupView: View {
                                              guidance: guidance, lyingDown: lyingDown)
         case .sleep:
             return PracticeLibrary.sleepPractice(openingMinutes: sleepOpening, sleepMinutes: sleepLength,
-                                                 lyingDown: lyingDown, descentMinutes: descentMinutes)
+                                                 lyingDown: lyingDown, rampMinutes: learnedRamp)
         }
     }
 
     @State private var pathMinutes: Int?
     private var isSitKind: Bool { kind == .openSit || kind == .path || kind == .sleep }
-    /// How long the sound takes to ease toward sleep, learned from recent nights on this phone.
-    private var descentMinutes: Double { SleepLearner.descentMinutes(from: SleepLearner.nights(from: sleepSettles)) }
-    private var learnedNights: Int { SleepLearner.nights(from: sleepSettles).count }
+    /// How long the sound takes to ease toward sleep, learned from recent nights on this phone (nil
+    /// until there are two nights to go by).
+    private var learnedRamp: Double? { SleepLearner.rampMinutes(from: SleepLearner.nights(from: sleepSettles)) }
     private var minutesBinding: Binding<Int> {
         kind == .path
             ? Binding(get: { pathMinutes ?? stage.defaultMinutes }, set: { pathMinutes = $0 })
@@ -81,12 +82,23 @@ struct PracticeSetupView: View {
                     }
                     if sleeping {
                         Stepper(value: $sleepOpening, in: PracticeLibrary.sleepOpeningRange, step: 5) {
-                            Text("Meditation first: \(sleepOpening) min")
+                            Text("Meditation: about \(sleepOpening) min")
                         }
                         Stepper(value: $sleepLength, in: PracticeLibrary.sleepRange, step: 15) {
-                            Text("Then sleep: \(Self.hours(sleepLength))")
+                            Text("Then sleep sound: \(Self.hours(sleepLength))")
                         }
                         Text(sleepNote).font(.footnote).foregroundStyle(.secondary)
+                        Toggle("Guide voice", isOn: $sleepVoice)
+                        Text("When it's on, the guide says a few quiet lines at the start about the breath and letting the body go soft. Each comes later than the last, and then they stop. Nothing tells you the meditation is over.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        if sleepVoice {
+                            NavigationLink {
+                                VoicePickerView()
+                            } label: {
+                                LabeledContent("Voice", value: VoicePickerView.label(for: guideVoice))
+                            }
+                        }
                     } else {
                     Stepper(value: minutesBinding, in: 5...120, step: 5) {
                         Text("Length: \(minutesBinding.wrappedValue) min")
@@ -175,7 +187,7 @@ struct PracticeSetupView: View {
             SessionView(
                 practice: practice,
                 options: SessionOptions(
-                    voiceOn: speaks && !sleeping,
+                    voiceOn: sleeping ? sleepVoice : speaks,
                     bellOn: rings && !sleeping,
                     coachOn: coachOn && !sleeping,
                     placement: lying ? .belly : placement,
@@ -199,11 +211,10 @@ extension PracticeSetupView {
     }
 
     fileprivate var sleepNote: String {
-        let easing = Int(descentMinutes.rounded())
-        let learned = learnedNights >= 2
-            ? "After the meditation, the sound eases toward sleep over about \(easing) minutes, which is about how long you've taken to settle on recent nights."
-            : "After the meditation, the sound eases toward sleep over about \(easing) minutes. After a couple of nights, Orbit matches how long you usually take to settle."
-        return learned + " No voice, no bells and no taps, and the screen can go dark. The sound fades out over the last 3 minutes and stops by itself."
+        let pace = learnedRamp != nil
+            ? "The meditation doesn't end: from the first minute the sound eases toward sleep, too slowly to notice, at about the pace you've settled on recent nights. If you fall asleep sooner, it follows you."
+            : "The meditation doesn't end: from the first minute the sound eases toward sleep, too slowly to notice, taking about as long as the meditation plus 15 minutes. If you fall asleep sooner, it follows you. After a couple of nights, Orbit matches your own pace."
+        return pace + " No bells and no taps, the screen goes dark, and the sound fades out over the last 3 minutes and stops by itself."
     }
 }
 

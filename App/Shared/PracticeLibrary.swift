@@ -262,48 +262,61 @@ enum PracticeLibrary {
 
     // MARK: - Sleep
 
-    /// The opening meditation in the sleep practice can last this long, in minutes.
+    /// The meditation in the sleep practice sets the pace of the easing, in minutes.
     static let sleepOpeningRange = 5...45
-    /// The sleep part can last from 15 minutes to 3 hours.
+    /// The whole practice runs from 15 minutes to 3 hours past the meditation.
     static let sleepRange = 15...180
 
-    /// The sleep practice: a quiet opening meditation with the usual background sound, then the sound
-    /// eases by itself toward a softer, darker sleep sound, holds there, and fades out at the end.
-    /// No voice, no bells, no taps and no coaching anywhere in it, and it never keeps going past the end.
-    /// `descentMinutes` is how long the easing takes; it can be learned from past nights.
+    /// The guide's lines in the sleep practice, when the voice is on: seconds from the start, and the clip.
+    /// Each comes further after the last, and then they simply stop. None of them mentions staying
+    /// awake, bells or an ending, and nothing says the meditation is over.
+    static let sleepLines: [(at: Double, clip: String)] = [
+        (0, "intro_belly"),
+        (60, "path_relax_1"),
+        (150, "path_relax_2"),
+        (270, "path_relax_3"),
+        (450, "path_relax_4"),
+        (690, "close_rest"),
+    ]
+
+    /// The sleep practice: attention on a slowing breath at first, then less and less to follow, while the
+    /// background sound eases, too slowly to notice, toward a softer, darker sleep sound. It holds there and
+    /// fades out at the end. There's no point where the meditation ends: one title, one screen, no bells,
+    /// no taps, no coaching, and it never keeps going past the end. The guide's quiet lines play only if
+    /// the voice is switched on.
+    ///
+    /// `rampMinutes` is how long the easing takes, from just after the first paced breaths.
+    /// Left out, it's the meditation's length plus 15 minutes.
     static func sleepPractice(openingMinutes: Int, sleepMinutes: Int, lyingDown: Bool = true,
-                              descentMinutes: Double = 15) -> Practice {
+                              rampMinutes: Double? = nil) -> Practice {
         let opening = Double(min(max(openingMinutes, sleepOpeningRange.lowerBound), sleepOpeningRange.upperBound)) * 60
         let sleep = Double(min(max(sleepMinutes, sleepRange.lowerBound), sleepRange.upperBound)) * 60
+        let total = opening + sleep
+        let detail = lyingDown
+            ? "Lie back and let the bed hold you. Follow the breath for a while, then let even that go."
+            : "Sit easy and follow the breath for a while, then let even that go. Lie down whenever you like; the sound carries on."
         var steps: [Step] = []
-        let settle = lyingDown
-            ? Step(phase: .settle, title: "Settle",
-                   cue: "", detail: "Lie back and let the bed hold you. Breathe in for 4 and out for 6, with the circle.",
-                   seconds: 60, pace: .settling)
-            : Step(phase: .settle, title: "Settle",
-                   cue: "", detail: "Sit easy, shoulders heavy, hands resting. Let the breath be low and slow.",
-                   seconds: 40)
-        steps.append(settle)
-        steps.append(Step(phase: .rest, title: "Meditate", cue: "",
-                          detail: lyingDown
-                            ? "Rest with the sound. Let the breath be low and slow. When the mind wanders, come back to the belly."
-                            : "Sit easy with the sound. When you're ready to sleep, lie down; the sound carries on.",
-                          seconds: max(60, opening - settle.seconds)))
-        steps.append(Step(phase: .rest, title: "Sleep", cue: "",
-                          detail: "Let yourself sleep. The sound eases down by itself and fades out at the end.",
-                          seconds: sleep))
+        let lines = sleepLines
+        for (i, line) in lines.enumerated() {
+            let end = i + 1 < lines.count ? lines[i + 1].at : total
+            // The first two and a half minutes guide a slowing breath on screen; after that, nothing to follow.
+            let pace: BreathPace? = line.at < 60 ? .settling : (line.at < 150 ? .sinking : nil)
+            steps.append(Step(phase: i == 0 ? .settle : .rest, title: "Sleep", cue: "", detail: detail,
+                              seconds: end - line.at, pace: pace, clips: [line.clip]))
+        }
         var practice = Practice(
             kind: .sleep,
             title: "Sleep",
-            subtitle: "A short meditation with the background sound, then the sound eases toward sleep and fades out by itself. Nothing in it will try to wake you.",
+            subtitle: "A short meditation that thins out into sleep, with sound that eases down by itself and fades out at the end. Nothing in it will try to wake you.",
             steps: steps
         )
         practice.openEnded = false
         practice.endClips = []
         practice.allowsCoaching = false
         practice.isSleep = true
-        practice.sleepOpeningSeconds = steps[0].seconds + steps[1].seconds
-        practice.sleepDescentSeconds = min(max(descentMinutes, 5), 40) * 60
+        practice.sleepRampStart = 60
+        let ramp = rampMinutes ?? (opening / 60 + 15)
+        practice.sleepRampSeconds = min(max(ramp, 10), 60) * 60
         return practice
     }
 

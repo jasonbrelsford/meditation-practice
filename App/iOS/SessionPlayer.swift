@@ -59,7 +59,8 @@ final class SessionPlayer {
         let pace = practice.steps.first(where: { $0.pace != nil })?.pace ?? .settling
         self.soundscape = Soundscape(layers: layers, level: soundLevel, inhale: pace.inhale, exhale: pace.exhale)
         self.layers = layers
-        if practice.isSleep { self.bellOn = false; self.voiceOn = false }
+        // Sleep has no bells. Its guide voice is a switch on the setup screen, off unless turned on.
+        if practice.isSleep { self.bellOn = false }
         soundscape.setBellsOff(!self.bellOn)
     }
 
@@ -74,12 +75,14 @@ final class SessionPlayer {
     static let sleepFade: Double = 180
 
     /// In the sleep practice: how far the sound has eased toward sleep (0 to 1), and when, in seconds
-    /// into the sleep part, the phone found you settled tonight.
+    /// from the start, the phone found you settled tonight.
     private(set) var sleepDepth: Double = 0
     private(set) var sleepSettledAt: Double?
 
-    /// Seconds into the sleep part of the sleep practice (negative during the opening meditation).
-    var secondsIntoSleep: Double { totalElapsed - practice.sleepOpeningSeconds }
+    /// In the sleep practice the guide speaks quietly, and not at all once you've settled or the
+    /// sound is well on its way toward sleep.
+    static let sleepVoiceLevel: Float = 0.6
+    private var sleepVoiceAllowed: Bool { sleepSettledAt == nil && sleepDepth < 0.4 }
 
     /// The phone found you settled: the sound finishes easing toward sleep over the next few minutes.
     func markSettled(at seconds: Double) {
@@ -254,9 +257,12 @@ final class SessionPlayer {
         soundscape.setTimeLeft(remaining)
         if practice.isSleep {
             // After the opening, ease toward the sleep sound and hold there.
-            sleepDepth = SleepLearner.depth(secondsIntoSleep: secondsIntoSleep,
-                                            descent: practice.sleepDescentSeconds, settledAt: sleepSettledAt)
+            sleepDepth = SleepLearner.depth(seconds: totalElapsed, start: practice.sleepRampStart,
+                                            ramp: practice.sleepRampSeconds, settledAt: sleepSettledAt)
             soundscape.setSleepDepth(sleepDepth)
+            // The guide's voice comes down with the sound, and stops if you've settled.
+            voice.volume = Self.sleepVoiceLevel * Float(1 - sleepDepth)
+            if !sleepVoiceAllowed, voice.isPlaying { voice.fadeOut() }
             // Fade away over the last few minutes, so the end can't wake anyone.
             soundscape.setLevelScale(min(1, remaining / Self.sleepFade))
         }
@@ -323,7 +329,7 @@ final class SessionPlayer {
         if step.focus != nil, !practice.isSleep {
             haptics.impactOccurred(intensity: 0.5)
         }
-        guard voiceOn, !step.clips.isEmpty else {
+        guard voiceOn, !step.clips.isEmpty, !practice.isSleep || sleepVoiceAllowed else {
             voice.stop()
             return
         }
@@ -349,6 +355,30 @@ final class VoicePlayer: NSObject {
     private var queue: [String] = []
     private var player: AVAudioPlayer?
     private var utterance: AVSpeechUtterance?
+    private var fading = false
+
+    /// How loud the clips play, 0 to 1.
+    var volume: Float = 1 {
+        didSet { if !fading { player?.volume = volume } }
+    }
+
+    /// Bring the clip playing now down to nothing over a few seconds, then stop.
+    func fadeOut() {
+        guard !fading else { return }
+        fading = true
+        if let player {
+            player.setVolume(0, fadeDuration: 4)
+        } else if speech.isSpeaking {
+            speech.stopSpeaking(at: .word)
+        }
+        queue = []
+        let current = generation
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4.2))
+            guard let self, current == self.generation else { return }
+            self.stop()
+        }
+    }
     private let speech = AVSpeechSynthesizer()
     private lazy var fallbackVoice: AVSpeechSynthesisVoice? = Self.bestVoice()
     private var waitTask: Task<Void, Never>?
@@ -414,6 +444,7 @@ final class VoicePlayer: NSObject {
 
     func stop() {
         generation += 1
+        fading = false
         waitTask?.cancel()
         waitTask = nil
         isWaiting = false
@@ -449,6 +480,7 @@ final class VoicePlayer: NSObject {
         if let voice, let url = Self.recordingURL(voice: voice, clip: clip),
            let clipPlayer = try? AVAudioPlayer(contentsOf: url) {
             clipPlayer.delegate = self
+            clipPlayer.volume = volume
             player = clipPlayer
             clipPlayer.play()
         } else if let text = VoiceLines.text[clip] {
@@ -456,6 +488,7 @@ final class VoicePlayer: NSObject {
             line.voice = fallbackVoice
             line.rate = 0.43
             line.pitchMultiplier = 0.92
+            line.volume = volume
             utterance = line
             speech.speak(line)
         } else {
