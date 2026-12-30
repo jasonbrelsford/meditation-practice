@@ -33,7 +33,7 @@ struct Step: Identifiable, Hashable {
 
 /// A whole guided practice.
 struct Practice: Identifiable, Hashable {
-    enum Kind: String, Codable { case smallCirculation, standingRoot, openSit, path }
+    enum Kind: String, Codable { case smallCirculation, standingRoot, openSit, path, sleep }
 
     var kind: Kind
     var title: String
@@ -45,12 +45,16 @@ struct Practice: Identifiable, Hashable {
     var endClips: [String] = []
     /// Whether coaching lines may be spoken. Off for quiet sits.
     var allowsCoaching = true
-    /// An hour to fall asleep in: nothing may wake you, and it ends by itself.
+    /// A practice to fall asleep in: nothing may wake you, and it ends by itself.
     var isSleep = false
+    /// In the sleep practice, how long the opening meditation lasts before the sound starts easing toward sleep.
+    var sleepOpeningSeconds: Double = 0
+    /// In the sleep practice, how long the sound takes to ease from the opening sound to the sleep sound.
+    var sleepDescentSeconds: Double = 900
     /// The stage of the Deepening path, or 0 for other practices.
     var pathStage = 0
     /// Sits that show a clock instead of the points diagram.
-    var isSit: Bool { kind == .openSit || kind == .path }
+    var isSit: Bool { kind == .openSit || kind == .path || kind == .sleep }
 
     var id: String { kind.rawValue }
     var totalSeconds: Double { steps.reduce(0) { $0 + $1.seconds } }

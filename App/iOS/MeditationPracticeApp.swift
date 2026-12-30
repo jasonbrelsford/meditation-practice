@@ -121,8 +121,11 @@ enum Prefs {
     static let guidance = "guidanceV2"
     /// Voice commands during a sit; off until turned on, since they need the microphone.
     static let voiceCommands = "voiceCommands"
-    /// Drift off to sleep: an hour that ends by itself, with nothing that could wake you.
-    static let sleepMode = "sleepMode"
+    /// The sleep practice: how long the opening meditation and the sleep part last, in minutes.
+    static let sleepOpening = "sleepOpeningMinutes"
+    static let sleepLength = "sleepLengthMinutes"
+    /// Minutes into the sleep part when you settled, on past nights, kept on the phone ("12.5,18").
+    static let sleepSettles = "sleepSettles"
     /// What was said about changes ("I like that", "I don't want that"), as JSON.
     static let voiceFeedback = "voiceFeedback"
     static let sound = "sound"

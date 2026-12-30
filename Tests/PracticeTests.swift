@@ -602,16 +602,97 @@ final class PracticeTests: XCTestCase {
 
     // MARK: - Bells off and drifting off to sleep
 
-    func testSleepSitIsAnHourWithNothingThatCouldWakeYou() {
+    func testSleepPracticeHasAnOpeningThenSleepAndNothingThatCouldWakeYou() {
         for lying in [true, false] {
-            let sit = PracticeLibrary.sleepSit(lyingDown: lying)
-            XCTAssertEqual(sit.totalSeconds, 3600, accuracy: 0.01)
-            XCTAssertTrue(sit.isSleep)
-            XCTAssertFalse(sit.openEnded, "It stops by itself instead of waiting past the end")
-            XCTAssertFalse(sit.allowsCoaching)
-            XCTAssertTrue(sit.endClips.isEmpty)
-            XCTAssertTrue(sit.steps.allSatisfy { !$0.bell && $0.clips.isEmpty && $0.cue.isEmpty })
+            for (opening, sleep) in [(5, 15), (10, 60), (45, 180)] {
+                let p = PracticeLibrary.sleepPractice(openingMinutes: opening, sleepMinutes: sleep, lyingDown: lying)
+                XCTAssertEqual(p.kind, .sleep)
+                XCTAssertTrue(p.isSit)
+                XCTAssertEqual(p.totalSeconds, Double(opening + sleep) * 60, accuracy: 0.01)
+                XCTAssertEqual(p.sleepOpeningSeconds, Double(opening) * 60, accuracy: 0.01)
+                XCTAssertEqual(p.steps.last?.seconds ?? 0, Double(sleep) * 60, accuracy: 0.01)
+                XCTAssertTrue(p.isSleep)
+                XCTAssertFalse(p.openEnded, "It stops by itself instead of waiting past the end")
+                XCTAssertFalse(p.allowsCoaching)
+                XCTAssertTrue(p.endClips.isEmpty)
+                XCTAssertTrue(p.steps.allSatisfy { !$0.bell && $0.clips.isEmpty && $0.cue.isEmpty && $0.focus == nil })
+            }
         }
+    }
+
+    func testSleepLengthsStayBetweenFifteenMinutesAndThreeHours() {
+        let short = PracticeLibrary.sleepPractice(openingMinutes: 1, sleepMinutes: 1)
+        XCTAssertEqual(short.steps.last?.seconds ?? 0, 15 * 60, accuracy: 0.01)
+        XCTAssertEqual(short.sleepOpeningSeconds, 5 * 60, accuracy: 0.01)
+        let long = PracticeLibrary.sleepPractice(openingMinutes: 90, sleepMinutes: 600)
+        XCTAssertEqual(long.steps.last?.seconds ?? 0, 180 * 60, accuracy: 0.01)
+        XCTAssertEqual(long.sleepOpeningSeconds, 45 * 60, accuracy: 0.01)
+    }
+
+    func testSleepDepthEasesInSmoothlyAndHolds() {
+        let descent = 900.0
+        XCTAssertEqual(SleepLearner.depth(secondsIntoSleep: -60, descent: descent, settledAt: nil), 0)
+        XCTAssertEqual(SleepLearner.depth(secondsIntoSleep: 0, descent: descent, settledAt: nil), 0)
+        XCTAssertEqual(SleepLearner.depth(secondsIntoSleep: 450, descent: descent, settledAt: nil), 0.5, accuracy: 0.01)
+        XCTAssertEqual(SleepLearner.depth(secondsIntoSleep: 900, descent: descent, settledAt: nil), 1, accuracy: 1e-9)
+        XCTAssertEqual(SleepLearner.depth(secondsIntoSleep: 9000, descent: descent, settledAt: nil), 1, accuracy: 1e-9)
+        // No step jumps by more than a sliver in a second, settled or not.
+        for settled in [nil, 120.0] as [Double?] {
+            var last = 0.0
+            for t in stride(from: 0.0, through: 2000, by: 1) {
+                let d = SleepLearner.depth(secondsIntoSleep: t, descent: descent, settledAt: settled)
+                XCTAssertGreaterThanOrEqual(d, last - 1e-12)
+                XCTAssertLessThan(d - last, 0.01)
+                last = d
+            }
+        }
+        // Settling early finishes the easing within three minutes of settling.
+        XCTAssertEqual(SleepLearner.depth(secondsIntoSleep: 300, descent: descent, settledAt: 120), 1, accuracy: 1e-9)
+    }
+
+    func testSleepLearnerFindsWhenYouSettled() {
+        var learner = SleepLearner()
+        // Opening: restless, heart around 70.
+        for t in -600 ..< 0 {
+            learner.update(secondsIntoSleep: Double(t), stillness: 0.6, heartRate: 70)
+        }
+        // Still from minute 8, but the heart rate only eases at minute 12.
+        for t in 0 ..< 3600 {
+            let still = t >= 480 ? 0.95 : 0.7
+            let heart = t >= 720 ? 64.0 : 70.0
+            learner.update(secondsIntoSleep: Double(t), stillness: still, heartRate: heart)
+        }
+        let settled = try? XCTUnwrap(learner.settledMinutes)
+        XCTAssertNotNil(settled)
+        XCTAssertGreaterThanOrEqual(settled ?? 0, 8)
+        XCTAssertLessThan(settled ?? 99, 12)
+
+        // With no Watch, stillness alone decides.
+        var noWatch = SleepLearner()
+        for t in 0 ..< 1200 {
+            noWatch.update(secondsIntoSleep: Double(t), stillness: t >= 300 ? 0.95 : 0.5, heartRate: nil)
+        }
+        XCTAssertEqual(noWatch.settledMinutes ?? 0, 5, accuracy: 0.02)
+
+        // A minute of stirring resets the count.
+        var stirring = SleepLearner()
+        for t in 0 ..< 1200 {
+            let still = (t / 120) % 2 == 0 ? 0.95 : 0.5
+            stirring.update(secondsIntoSleep: Double(t), stillness: still, heartRate: nil)
+        }
+        XCTAssertNil(stirring.settledMinutes)
+    }
+
+    func testSleepEasingTimeIsLearnedFromRecentNights() {
+        XCTAssertEqual(SleepLearner.descentMinutes(from: []), 15)
+        XCTAssertEqual(SleepLearner.descentMinutes(from: [22]), 15, "One night isn't enough to go by")
+        XCTAssertEqual(SleepLearner.descentMinutes(from: [20, 22, 24]), 22)
+        XCTAssertEqual(SleepLearner.descentMinutes(from: [2, 3]), 10, "Never quicker than 10 minutes")
+        XCTAssertEqual(SleepLearner.descentMinutes(from: [70, 80]), 40, "Never slower than 40 minutes")
+        XCTAssertEqual(SleepLearner.descentMinutes(from: [90, 90, 90, 12, 14, 16, 18, 20]), 16, "Only the last five nights count")
+        var saved = ""
+        for m in [12.0, 18.24] { saved = SleepLearner.saving(m, to: saved) }
+        XCTAssertEqual(SleepLearner.nights(from: saved), [12, 18.2])
     }
 
     func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {

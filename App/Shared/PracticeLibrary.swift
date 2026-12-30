@@ -260,25 +260,50 @@ enum PracticeLibrary {
         return practice
     }
 
-    // MARK: - Drift off to sleep
+    // MARK: - Sleep
 
-    /// An hour to fall asleep in: no voice, no bells, no taps, no coaching. It ends by itself after the hour,
-    /// with the sound fading away over the last few minutes, and doesn't keep going past the end.
-    static func sleepSit(lyingDown: Bool = true) -> Practice {
-        var practice = openSit(minutes: 60, guidance: .silent, lyingDown: lyingDown)
-        for i in practice.steps.indices {
-            practice.steps[i].bell = false
-            practice.steps[i].clips = []
-            practice.steps[i].cue = ""
-            practice.steps[i].title = "Drift off"
-            practice.steps[i].detail = "Let yourself sleep. Orbit fades out and stops by itself after an hour."
-        }
-        practice.title = "Drift off to sleep"
-        practice.subtitle = "An hour of sound to fall asleep to. It fades and stops by itself."
+    /// The opening meditation in the sleep practice can last this long, in minutes.
+    static let sleepOpeningRange = 5...45
+    /// The sleep part can last from 15 minutes to 3 hours.
+    static let sleepRange = 15...180
+
+    /// The sleep practice: a quiet opening meditation with the usual background sound, then the sound
+    /// eases by itself toward a softer, darker sleep sound, holds there, and fades out at the end.
+    /// No voice, no bells, no taps and no coaching anywhere in it, and it never keeps going past the end.
+    /// `descentMinutes` is how long the easing takes; it can be learned from past nights.
+    static func sleepPractice(openingMinutes: Int, sleepMinutes: Int, lyingDown: Bool = true,
+                              descentMinutes: Double = 15) -> Practice {
+        let opening = Double(min(max(openingMinutes, sleepOpeningRange.lowerBound), sleepOpeningRange.upperBound)) * 60
+        let sleep = Double(min(max(sleepMinutes, sleepRange.lowerBound), sleepRange.upperBound)) * 60
+        var steps: [Step] = []
+        let settle = lyingDown
+            ? Step(phase: .settle, title: "Settle",
+                   cue: "", detail: "Lie back and let the bed hold you. Breathe in for 4 and out for 6, with the circle.",
+                   seconds: 60, pace: .settling)
+            : Step(phase: .settle, title: "Settle",
+                   cue: "", detail: "Sit easy, shoulders heavy, hands resting. Let the breath be low and slow.",
+                   seconds: 40)
+        steps.append(settle)
+        steps.append(Step(phase: .rest, title: "Meditate", cue: "",
+                          detail: lyingDown
+                            ? "Rest with the sound. Let the breath be low and slow. When the mind wanders, come back to the belly."
+                            : "Sit easy with the sound. When you're ready to sleep, lie down; the sound carries on.",
+                          seconds: max(60, opening - settle.seconds)))
+        steps.append(Step(phase: .rest, title: "Sleep", cue: "",
+                          detail: "Let yourself sleep. The sound eases down by itself and fades out at the end.",
+                          seconds: sleep))
+        var practice = Practice(
+            kind: .sleep,
+            title: "Sleep",
+            subtitle: "A short meditation with the background sound, then the sound eases toward sleep and fades out by itself. Nothing in it will try to wake you.",
+            steps: steps
+        )
         practice.openEnded = false
         practice.endClips = []
         practice.allowsCoaching = false
         practice.isSleep = true
+        practice.sleepOpeningSeconds = steps[0].seconds + steps[1].seconds
+        practice.sleepDescentSeconds = min(max(descentMinutes, 5), 40) * 60
         return practice
     }
 

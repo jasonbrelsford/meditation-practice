@@ -27,6 +27,15 @@ struct HomeView: View {
                         )
                     }
                     NavigationLink {
+                        PracticeSetupView(kind: .sleep)
+                    } label: {
+                        PracticeRow(
+                            title: "Sleep",
+                            subtitle: "A short meditation, then sound that eases toward sleep for 15 minutes to 3 hours. Nothing in it will wake you.",
+                            symbol: "moon.zzz"
+                        )
+                    }
+                    NavigationLink {
                         PathView()
                     } label: {
                         PracticeRow(

@@ -18,7 +18,9 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.soundLayers) private var soundLayers = SoundLayer.defaults.saved
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
     @AppStorage(Prefs.lyingDown) private var lyingDown = false
-    @AppStorage(Prefs.sleepMode) private var sleepMode = false
+    @AppStorage(Prefs.sleepOpening) private var sleepOpening = 10
+    @AppStorage(Prefs.sleepLength) private var sleepLength = 60
+    @AppStorage(Prefs.sleepSettles) private var sleepSettles = ""
 
     @State private var running: Practice?
 
@@ -29,16 +31,21 @@ struct PracticeSetupView: View {
         case .standingRoot:
             return PracticeLibrary.standingRoot(minutes: standMinutes, naming: naming)
         case .openSit:
-            if sleepMode { return PracticeLibrary.sleepSit(lyingDown: lyingDown) }
             return PracticeLibrary.openSit(minutes: sitMinutes, guidance: guidance, lyingDown: lyingDown)
         case .path:
             return PracticeLibrary.pathStage(stage, minutes: pathMinutes ?? stage.defaultMinutes,
                                              guidance: guidance, lyingDown: lyingDown)
+        case .sleep:
+            return PracticeLibrary.sleepPractice(openingMinutes: sleepOpening, sleepMinutes: sleepLength,
+                                                 lyingDown: lyingDown, descentMinutes: descentMinutes)
         }
     }
 
     @State private var pathMinutes: Int?
-    private var isSitKind: Bool { kind == .openSit || kind == .path }
+    private var isSitKind: Bool { kind == .openSit || kind == .path || kind == .sleep }
+    /// How long the sound takes to ease toward sleep, learned from recent nights on this phone.
+    private var descentMinutes: Double { SleepLearner.descentMinutes(from: SleepLearner.nights(from: sleepSettles)) }
+    private var learnedNights: Int { SleepLearner.nights(from: sleepSettles).count }
     private var minutesBinding: Binding<Int> {
         kind == .path
             ? Binding(get: { pathMinutes ?? stage.defaultMinutes }, set: { pathMinutes = $0 })
@@ -48,7 +55,7 @@ struct PracticeSetupView: View {
     /// In an open sit the guidance choice decides whether the voice speaks, and bells always ring.
     private var speaks: Bool { isSitKind ? guidance != .silent : voiceOn }
     private var rings: Bool { bellOn }
-    private var sleeping: Bool { kind == .openSit && sleepMode }
+    private var sleeping: Bool { kind == .sleep }
     /// Lying down, the phone goes on the belly to follow the breath.
     private var lying: Bool { isSitKind && lyingDown }
 
@@ -56,18 +63,10 @@ struct PracticeSetupView: View {
         Form {
             Section {
                 Text(practice.subtitle)
-                LabeledContent("Length", value: "About \(practice.minutes) min")
+                LabeledContent("Length", value: sleeping ? Self.hours(practice.minutes) : "About \(practice.minutes) min")
             }
 
             Section("Session") {
-                if kind == .openSit {
-                    Toggle("Drift off to sleep", isOn: $sleepMode)
-                    if sleepMode {
-                        Text("For falling asleep. No bells, no voice, no taps, and the screen can go dark. The sound fades away over the last 3 minutes, and the sit ends by itself after 1 hour.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
                 if isSitKind {
                     Picker("Position", selection: $lyingDown) {
                         Text("Sitting").tag(false)
@@ -81,7 +80,13 @@ struct PracticeSetupView: View {
                         NavigationLink("Try the 2-minute breathing test first") { BreathTestView() }
                     }
                     if sleeping {
-                        LabeledContent("Length", value: "1 hour, then it stops")
+                        Stepper(value: $sleepOpening, in: PracticeLibrary.sleepOpeningRange, step: 5) {
+                            Text("Meditation first: \(sleepOpening) min")
+                        }
+                        Stepper(value: $sleepLength, in: PracticeLibrary.sleepRange, step: 15) {
+                            Text("Then sleep: \(Self.hours(sleepLength))")
+                        }
+                        Text(sleepNote).font(.footnote).foregroundStyle(.secondary)
                     } else {
                     Stepper(value: minutesBinding, in: 5...120, step: 5) {
                         Text("Length: \(minutesBinding.wrappedValue) min")
@@ -140,11 +145,17 @@ struct PracticeSetupView: View {
                         ForEach(BodySensor.Placement.allCases) { Text($0.label).tag($0) }
                     }
                 }
-                Toggle("Gentle coaching", isOn: $coachOn)
+                if !sleeping {
+                    Toggle("Gentle coaching", isOn: $coachOn)
+                }
             } header: {
                 Text("Noticing")
             } footer: {
-                Text("The phone feels how still you are, and counts your breaths when it rests on your belly. AirPods notice your head drifting. An Apple Watch adds heart rate. Coaching speaks only when a reading calls for it, at most once every 5 minutes. Nothing leaves your phone.")
+                if sleeping {
+                    Text("The phone feels how still you are, and an Apple Watch adds heart rate. Orbit uses them only to notice when you've settled, so the sound can finish easing down, and to learn how long that usually takes you. Nothing leaves your phone.")
+                } else {
+                    Text("The phone feels how still you are, and counts your breaths when it rests on your belly. AirPods notice your head drifting. An Apple Watch adds heart rate. Coaching speaks only when a reading calls for it, at most once every 5 minutes. Nothing leaves your phone.")
+                }
             }
 
             Section {
@@ -169,13 +180,30 @@ struct PracticeSetupView: View {
                     coachOn: coachOn && !sleeping,
                     placement: lying ? .belly : placement,
                     lyingDown: lying,
-                    guidance: isSitKind ? guidance : nil,
+                    guidance: isSitKind && !sleeping ? guidance : nil,
                     guideVoice: guideVoice,
                     layers: Set(saved: soundLayers),
                     soundLevel: soundLevel
                 )
             )
         }
+    }
+}
+
+extension PracticeSetupView {
+    /// "45 min", "1 h", "1 h 15 min".
+    static func hours(_ minutes: Int) -> String {
+        let h = minutes / 60, m = minutes % 60
+        if h == 0 { return "\(m) min" }
+        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+    }
+
+    fileprivate var sleepNote: String {
+        let easing = Int(descentMinutes.rounded())
+        let learned = learnedNights >= 2
+            ? "After the meditation, the sound eases toward sleep over about \(easing) minutes, which is about how long you've taken to settle on recent nights."
+            : "After the meditation, the sound eases toward sleep over about \(easing) minutes. After a couple of nights, Orbit matches how long you usually take to settle."
+        return learned + " No voice, no bells and no taps, and the screen can go dark. The sound fades out over the last 3 minutes and stops by itself."
     }
 }
 

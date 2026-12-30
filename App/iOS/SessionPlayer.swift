@@ -73,6 +73,20 @@ final class SessionPlayer {
     /// How long the sound takes to fade away at the end of a sleep sit.
     static let sleepFade: Double = 180
 
+    /// In the sleep practice: how far the sound has eased toward sleep (0 to 1), and when, in seconds
+    /// into the sleep part, the phone found you settled tonight.
+    private(set) var sleepDepth: Double = 0
+    private(set) var sleepSettledAt: Double?
+
+    /// Seconds into the sleep part of the sleep practice (negative during the opening meditation).
+    var secondsIntoSleep: Double { totalElapsed - practice.sleepOpeningSeconds }
+
+    /// The phone found you settled: the sound finishes easing toward sleep over the next few minutes.
+    func markSettled(at seconds: Double) {
+        guard practice.isSleep, sleepSettledAt == nil else { return }
+        sleepSettledAt = seconds
+    }
+
     /// Start the breath swell from the wearer's own breathing, counted in their last breathing test.
     func setBreathBaseline(_ breathsPerMinute: Double?) {
         breathFollower = BreathSwellFollower(baseline: breathsPerMinute)
@@ -85,7 +99,8 @@ final class SessionPlayer {
         let now = Date().timeIntervalSinceReferenceDate
         heartFollower.update(heartRate: heartRate, now: now)
         breathFollower.update(breathsPerMinute: breathsPerMinute, now: now)
-        pulseRate = heartFollower.rate
+        // Toward sleep the heartbeat pulse settles toward 56 a minute if it was faster.
+        pulseRate = heartFollower.rate + sleepDepth * (min(heartFollower.rate, 56) - heartFollower.rate)
         swellRate = max(2, min(30, breathFollower.rate + swellOffset))
         soundscape.follow(pulse: pulseRate, swell: swellRate)
     }
@@ -238,6 +253,10 @@ final class SessionPlayer {
         for layer in layers { layerSeconds[layer, default: 0] += dt }
         soundscape.setTimeLeft(remaining)
         if practice.isSleep {
+            // After the opening, ease toward the sleep sound and hold there.
+            sleepDepth = SleepLearner.depth(secondsIntoSleep: secondsIntoSleep,
+                                            descent: practice.sleepDescentSeconds, settledAt: sleepSettledAt)
+            soundscape.setSleepDepth(sleepDepth)
             // Fade away over the last few minutes, so the end can't wake anyone.
             soundscape.setLevelScale(min(1, remaining / Self.sleepFade))
         }

@@ -18,6 +18,8 @@ struct SessionView: View {
     @State private var lastChange: (words: String, kind: String, undo: (() -> Void)?)?
     @State private var batteryStart: Double?
     @AppStorage(Prefs.bell) private var bellsOn = true
+    @AppStorage(Prefs.sleepSettles) private var sleepSettles = ""
+    @State private var sleepLearner = SleepLearner()
 
     @State private var player: SessionPlayer
     @State private var body_: BodySensor
@@ -107,6 +109,7 @@ struct SessionView: View {
         .onReceive(coachClock) { _ in
             followBody()
             checkCoach()
+            learnSleep()
         }
         .onChange(of: soundLayers) { _, saved in player.setLayers(Set(saved: saved)) }
         .onChange(of: soundLevel) { _, level in player.setSoundLevel(level) }
@@ -328,6 +331,16 @@ struct SessionView: View {
         }
     }
 
+    /// In the sleep practice, notice when you've settled, so tonight's sound finishes easing toward
+    /// sleep and the next night's easing takes about as long as yours does. It stays on the phone.
+    private func learnSleep() {
+        guard player.practice.isSleep, player.hasStarted, !player.isPaused, !player.isFinished else { return }
+        let stillness = watch.isLive ? min(body_.stillness ?? 1, watch.wristStillness ?? 1) : body_.stillness
+        sleepLearner.update(secondsIntoSleep: player.secondsIntoSleep, stillness: stillness,
+                            heartRate: watch.isLive ? watch.heartRate : nil)
+        if let at = sleepLearner.settledAt { player.markSettled(at: at) }
+    }
+
     /// A sleep sit has ended by itself: close everything quietly and keep the record, so nothing
     /// waits on a tap from someone who's asleep.
     private func endSleep() {
@@ -351,6 +364,9 @@ struct SessionView: View {
     private func save(note: String, rating: Int) {
         guard !saved else { return }
         saved = true
+        if player.practice.isSleep, let minutes = sleepLearner.settledMinutes {
+            sleepSettles = SleepLearner.saving(minutes, to: sleepSettles)
+        }
         modelContext.insert(SessionRecord(
             practiceTitle: player.practice.title,
             seconds: player.totalElapsed + player.overtime,
