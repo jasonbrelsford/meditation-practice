@@ -672,13 +672,13 @@ final class SynthState: @unchecked Sendable {
                     l += tl * bg; r += tr * bg
                 }
                 // Toward sleep: everything comes down about 6 dB, and the low bed comes up beneath it,
-                // about as loud as the hum. It has no rhythm and no changes, so there's nothing in it to notice.
+                // a little under the hum. It has no rhythm and no changes, so there's nothing in it to notice.
                 if sd > 0 {
                     let down = 1 - 0.5 * sd
                     l *= down; r *= down
                     let bl = sleepBed(0), br = sleepBed(1)
                     bedPower += slow * ((bl * bl + br * br) / 2 - bedPower)
-                    let g = 0.012 / max(bedPower, 1e-8).squareRoot() * sd
+                    let g = 0.008 / max(bedPower, 1e-8).squareRoot() * sd
                     l += bl * g; r += br * g
                 }
             }

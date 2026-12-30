@@ -47,10 +47,11 @@ struct Practice: Identifiable, Hashable {
     var allowsCoaching = true
     /// A practice to fall asleep in: nothing may wake you, and it ends by itself.
     var isSleep = false
-    /// In the sleep practice, how long the opening meditation lasts before the sound starts easing toward sleep.
-    var sleepOpeningSeconds: Double = 0
-    /// In the sleep practice, how long the sound takes to ease from the opening sound to the sleep sound.
-    var sleepDescentSeconds: Double = 900
+    /// In the sleep practice, when the sound starts easing toward sleep, in seconds from the start
+    /// (just after the first paced breaths), and how long the easing takes. There's no point where the
+    /// meditation ends and sleep begins: the sound just keeps easing, too slowly to notice.
+    var sleepRampStart: Double = 60
+    var sleepRampSeconds: Double = 1500
     /// The stage of the Deepening path, or 0 for other practices.
     var pathStage = 0
     /// Sits that show a clock instead of the points diagram.

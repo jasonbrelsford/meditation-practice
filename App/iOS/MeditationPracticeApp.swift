@@ -124,8 +124,10 @@ enum Prefs {
     /// The sleep practice: how long the opening meditation and the sleep part last, in minutes.
     static let sleepOpening = "sleepOpeningMinutes"
     static let sleepLength = "sleepLengthMinutes"
-    /// Minutes into the sleep part when you settled, on past nights, kept on the phone ("12.5,18").
-    static let sleepSettles = "sleepSettles"
+    /// Minutes from the start of Sleep when you settled, on past nights, kept on the phone ("12.5,18").
+    static let sleepSettles = "sleepSettlesV2"
+    /// The guide's quiet lines at the start of Sleep: off unless switched on.
+    static let sleepVoice = "sleepVoice"
     /// What was said about changes ("I like that", "I don't want that"), as JSON.
     static let voiceFeedback = "voiceFeedback"
     static let sound = "sound"

@@ -20,6 +20,8 @@ struct SessionView: View {
     @AppStorage(Prefs.bell) private var bellsOn = true
     @AppStorage(Prefs.sleepSettles) private var sleepSettles = ""
     @State private var sleepLearner = SleepLearner()
+    /// In Sleep, when the screen was last touched, in seconds from the start; it dims soon after.
+    @State private var sleepTouchedAt: Double = 0
 
     @State private var player: SessionPlayer
     @State private var body_: BodySensor
@@ -48,7 +50,11 @@ struct SessionView: View {
     var body: some View {
         VStack(spacing: 16) {
             header
-            if player.practice.isSit {
+            if player.practice.isSleep {
+                SleepFace(player: player)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
+            } else if player.practice.isSit {
                 SitClock(player: player, showsBeat: player.layers.contains(.beat))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
@@ -67,7 +73,9 @@ struct SessionView: View {
             VStack(spacing: 8) {
                 Text(player.isOvertime ? "Keep sitting" : player.step.title)
                     .font(.title2.weight(.semibold))
-                Text(player.isOvertime ? "Your time is up. Stay as long as you like, and tap Finish when you're done." : player.step.detail)
+                // In Sleep the words show only at the start, and nothing on screen changes after.
+                Text(player.isOvertime ? "Your time is up. Stay as long as you like, and tap Finish when you're done."
+                     : (player.practice.isSleep && player.totalElapsed > 150 ? " " : player.step.detail))
                     .font(.body)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -81,10 +89,23 @@ struct SessionView: View {
             .padding(.horizontal)
             .animation(.easeInOut(duration: 0.4), value: player.stepIndex)
 
-            SensorStrip(body_: body_, head: head, watch: watch, coachLine: lastCoachLine)
+            if !player.practice.isSleep {
+                SensorStrip(body_: body_, head: head, watch: watch, coachLine: lastCoachLine)
+            }
             controls
         }
         .padding(.vertical)
+        .overlay {
+            // In Sleep the screen goes nearly black soon after the start; a tap brings it back for a while.
+            if player.practice.isSleep {
+                Color.black
+                    .opacity(sleepDimmed ? 0.94 : 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(sleepDimmed)
+                    .onTapGesture { sleepTouchedAt = player.totalElapsed }
+                    .animation(.easeInOut(duration: sleepDimmed ? 20 : 0.4), value: sleepDimmed)
+            }
+        }
         .onAppear {
             player.setBreathBaseline(lastCountedBreathing)
             coach.restingHeartRate = pastRestingHeartRate()
@@ -148,9 +169,11 @@ struct SessionView: View {
             }
             .accessibilityLabel("End session")
             Spacer()
-            Text(player.isOvertime ? "+" + timeString(player.overtime) : timeString(player.remaining))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
+            if !player.practice.isSleep {
+                Text(player.isOvertime ? "+" + timeString(player.overtime) : timeString(player.remaining))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button {
                 showSounds = true
@@ -174,9 +197,11 @@ struct SessionView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            ProgressView(value: player.totalProgress)
-                .padding(.horizontal)
-                .offset(y: 10)
+            if !player.practice.isSleep {
+                ProgressView(value: player.totalProgress)
+                    .padding(.horizontal)
+                    .offset(y: 10)
+            }
         }
         .padding(.horizontal)
     }
@@ -336,9 +361,15 @@ struct SessionView: View {
     private func learnSleep() {
         guard player.practice.isSleep, player.hasStarted, !player.isPaused, !player.isFinished else { return }
         let stillness = watch.isLive ? min(body_.stillness ?? 1, watch.wristStillness ?? 1) : body_.stillness
-        sleepLearner.update(secondsIntoSleep: player.secondsIntoSleep, stillness: stillness,
+        sleepLearner.update(seconds: player.totalElapsed, stillness: stillness,
                             heartRate: watch.isLive ? watch.heartRate : nil)
         if let at = sleepLearner.settledAt { player.markSettled(at: at) }
+    }
+
+    /// Sleep dims the screen two minutes after the start, or 30 seconds after a tap.
+    private var sleepDimmed: Bool {
+        player.hasStarted && !player.isFinished && !player.isPaused
+            && player.totalElapsed > max(120, sleepTouchedAt + 30)
     }
 
     /// A sleep sit has ended by itself: close everything quietly and keep the record, so nothing
@@ -548,6 +579,24 @@ struct SummaryView: View {
 }
 
 /// The open sit's screen: a slow ring for the set time, the time sat, and the breath when paced.
+/// What Sleep shows: a soft, still glow, with no clock, countdown or progress, so nothing marks
+/// where the meditation stops and sleep begins.
+struct SleepFace: View {
+    let player: SessionPlayer
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height) * 0.6
+            Circle()
+                .fill(RadialGradient(colors: [Color.accentColor.opacity(0.35), Color.accentColor.opacity(0.0)],
+                                     center: .center, startRadius: 0, endRadius: side / 2))
+                .frame(width: side, height: side)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityLabel("Sleep")
+    }
+}
+
 struct SitClock: View {
     let player: SessionPlayer
     let showsBeat: Bool
