@@ -82,7 +82,7 @@ final class SessionPlayer {
     /// In the sleep practice the guide speaks quietly, and not at all once you've settled or the
     /// sound is well on its way toward sleep.
     static let sleepVoiceLevel: Float = 0.6
-    private var sleepVoiceAllowed: Bool { sleepSettledAt == nil && sleepDepth < 0.25 }
+    private var sleepVoiceAllowed: Bool { sleepSettledAt == nil && sleepDepth < 0.4 }
 
     /// The phone found you settled: the sound finishes easing toward sleep over the next few minutes.
     func markSettled(at seconds: Double) {
