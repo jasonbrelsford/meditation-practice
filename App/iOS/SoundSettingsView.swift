@@ -5,6 +5,8 @@ struct SoundSettingsView: View {
     @AppStorage(Prefs.soundLayers) private var saved = SoundLayer.defaults.saved
     @AppStorage(Prefs.soundLevel) private var soundLevel = 0.35
     @AppStorage(Prefs.bell) private var bellsOn = true
+    @State private var showPlus = false
+    private var store: OrbitStore { OrbitStore.shared }
 
     private var layers: Set<SoundLayer> { Set(saved: saved) }
 
@@ -34,18 +36,32 @@ struct SoundSettingsView: View {
             }
             Section {
                 ForEach(SoundLayer.allCases) { layer in
-                    Toggle(isOn: binding(layer)) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(layer.label)
-                            Text(layer.note).font(.caption).foregroundStyle(.secondary)
+                    if Plus.allows(layer, plus: store.isPlus) {
+                        Toggle(isOn: binding(layer)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(layer.label)
+                                Text(layer.note).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled((layer.needsChord && !layers.contains(.chord)) || (layer == .bowls && !bellsOn))
+                    } else {
+                        Button { showPlus = true } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(layer.label).foregroundStyle(.primary)
+                                    Text(layer.note).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "lock.fill").font(.footnote).foregroundStyle(.secondary)
+                                    .accessibilityLabel("Orbit Plus")
+                            }
                         }
                     }
-                    .disabled((layer.needsChord && !layers.contains(.chord)) || (layer == .bowls && !bellsOn))
                 }
             } header: {
                 Text("Sounds")
             } footer: {
-                Text("Turn on any mix, before or during a sit. The sounds are made live on the phone, so they never loop, and each one fades in or out over a few seconds.")
+                Text((store.isPlus ? "" : "The default four are free; the others come with Orbit Plus. ") + "Turn on any mix, before or during a sit. The sounds are made live on the phone, so they never loop, and each one fades in or out over a few seconds.")
             }
             Section {
                 LabeledContent("Level") {
@@ -61,6 +77,7 @@ struct SoundSettingsView: View {
             }
         }
         .navigationTitle("Background sound")
+        .sheet(isPresented: $showPlus) { NavigationStack { PlusView() } }
     }
 
     /// A short summary for the setup screen, like "Chord, heartbeat, 6 Hz beat".

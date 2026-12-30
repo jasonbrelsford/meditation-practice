@@ -7,6 +7,8 @@ import SwiftUI
 struct VoicePickerView: View {
     @AppStorage(Prefs.guideVoice) private var guideVoice = ""
     @State private var sampler = VoiceSampler()
+    @State private var showPlus = false
+    private var store: OrbitStore { OrbitStore.shared }
 
     /// What the setup screen shows for the saved choice.
     static func label(for saved: String) -> String {
@@ -26,17 +28,22 @@ struct VoicePickerView: View {
                 }
                 row(id: GuideVoice.phone, name: "Phone voice", note: "The best voice installed on this iPhone")
             } footer: {
-                Text("The guide voices are computer-generated. For a better phone voice, download an Enhanced or Premium English voice in Settings > Accessibility > Spoken Content > Voices.")
+                Text((store.isPlus ? "" : "Pandora and the phone voice are free; the others come with Orbit Plus. You can play a sample of any voice. ") + "The guide voices are computer-generated. For a better phone voice, download an Enhanced or Premium English voice in Settings > Accessibility > Spoken Content > Voices.")
             }
         }
         .navigationTitle("Guide voice")
+        .sheet(isPresented: $showPlus) { NavigationStack { PlusView() } }
         .onDisappear { sampler.stop() }
     }
 
     private func row(id: String, name: String, note: String) -> some View {
         HStack(spacing: 12) {
             Button {
-                guideVoice = id
+                if id == GuideVoice.phone || Plus.allows(voice: id, plus: store.isPlus) {
+                    guideVoice = id
+                } else {
+                    showPlus = true
+                }
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -44,6 +51,10 @@ struct VoicePickerView: View {
                         Text(note).font(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if id != GuideVoice.phone && !Plus.allows(voice: id, plus: store.isPlus) {
+                        Image(systemName: "lock.fill").font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityLabel("Orbit Plus")
+                    }
                     if selected == id {
                         Image(systemName: "checkmark").foregroundStyle(.tint)
                     }

@@ -731,6 +731,30 @@ final class PracticeTests: XCTestCase {
         XCTAssertEqual(SleepLearner.nights(from: saved), [12, 18.2])
     }
 
+    // MARK: - Orbit Plus
+
+    func testFreeBasicsStayFree() {
+        XCTAssertTrue(Plus.allows(voice: "pandora", plus: false))
+        for id in ["athena", "pluto", "odysseus", "draco"] {
+            XCTAssertFalse(Plus.allows(voice: id, plus: false), id)
+            XCTAssertTrue(Plus.allows(voice: id, plus: true), id)
+        }
+        XCTAssertEqual(Plus.allowedLayers(SoundLayer.defaults, plus: false), SoundLayer.defaults)
+        XCTAssertEqual(Plus.allowedLayers([.chord, .waves, .rain], plus: false), [.chord])
+        XCTAssertEqual(Plus.allowedLayers([.chord, .waves, .rain], plus: true), [.chord, .waves, .rain])
+        XCTAssertEqual(Plus.productIDs.count, 3)
+    }
+
+    @MainActor
+    func testAVoiceThatNeedsPlusFallsBackToPandora() {
+        let was = Plus.isActive
+        defer { Plus.isActive = was }
+        Plus.isActive = false
+        XCTAssertEqual(VoicePlayer.resolve("draco"), "pandora")
+        Plus.isActive = true
+        XCTAssertEqual(VoicePlayer.resolve("draco"), "draco")
+    }
+
     func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {
         for g in Guidance.allCases {
             XCTAssertFalse(g.note(bells: false).lowercased().contains("a bell"), "\(g)")
