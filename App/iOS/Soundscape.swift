@@ -138,6 +138,12 @@ final class Soundscape {
     /// How much the breath swell takes off at the bottom of the breath, 0 to 0.6 (0.37 is about 4 dB).
     func setSwellDepth(_ depth: Double) { state.swellDepth = Float(max(0, min(0.6, depth))) }
 
+    /// How far toward the sleep sound to be, 0 (the usual sound) to 1. The synth glides there over
+    /// half a minute or more, so no change is ever sudden. Deeper in: the beat slows from 6 to 3 a second
+    /// at half its level, the breath pacer and drops fade away, the chord loses its upper notes, the swell softens, everything comes down
+    /// about 6 dB, and a soft, steady, low rumble comes up underneath to cover sudden noises in the room.
+    func setSleepDepth(_ depth: Double) { state.sleepDepthTarget = Float(max(0, min(1, depth))) }
+
     /// A soft two-note tone to say a voice command was heard: rising for yes, falling for undo.
     func chime(rising: Bool) { state.chimeRising = rising; state.chimeRequests &+= 1 }
 
@@ -237,6 +243,10 @@ final class SynthState: @unchecked Sendable {
 
     var swellDepth: Float = 0.37
     var bellsOff = false
+    var sleepDepthTarget: Float = 0
+    private var sleepDepth: Float = 0
+    private var bedLow: [Float] = [0, 0]
+    private var bedPower: Float = 0.1
     var chimeRequests: UInt32 = 0
     var chimeRising = true
     private var chimesPlayed: UInt32 = 0
@@ -389,10 +399,11 @@ final class SynthState: @unchecked Sendable {
     }
 
     /// The chord, with its partials `detune` Hz either side of each note (0 holds it steady).
-    private func chord(detune: Double) -> (Float, Float) {
+    private func chord(detune: Double, upper: Double = 1) -> (Float, Float) {
         var l: Double = 0, r: Double = 0
         for (k, f) in chordNotes.enumerated() {
-            let swell = 0.55 + 0.45 * sin(2 * .pi * time / (23 + 7 * Double(k)) + Double(k))
+            // The two upper notes (`upper` 0 to 1) thin away toward sleep, leaving the warm low ones.
+            let swell = (0.55 + 0.45 * sin(2 * .pi * time / (23 + 7 * Double(k)) + Double(k))) * (k >= 2 ? upper : 1)
             for j in 0..<2 {
                 let i = k * 2 + j
                 chordPhases[i] += 2 * .pi * (f + (j == 0 ? -detune : detune)) * dt
@@ -473,8 +484,9 @@ final class SynthState: @unchecked Sendable {
         return (s * 0.4, s * 0.6)
     }
 
-    private func beatSample() -> (Float, Float) {
-        let carrier = 180.0, beat = 6.0
+    /// The beat, `beat` Hz: 6 normally, gliding down to 3 toward sleep.
+    private func beatSample(beat: Double = 6) -> (Float, Float) {
+        let carrier = 180.0
         // About 12 dB under the chord: there if you listen for it, not otherwise.
         let amplitude: Float = 0.0071
         if binaural {
@@ -506,6 +518,13 @@ final class SynthState: @unchecked Sendable {
         let env = breathEnvelope(share: share)
         let tone = (sin(2 * .pi * 110 * time) + 0.4 * sin(2 * .pi * 165 * time)) / 1.4
         return Float(tone * env) * 0.03
+    }
+
+    /// The sleep bed: brown noise, low-passed to a soft rumble, the same in both ears.
+    private func sleepBed(_ c: Int) -> Float {
+        let x = brownNoise(c)
+        bedLow[c] += coefficient(300) * (x - bedLow[c])
+        return bedLow[c]
     }
 
     /// The heartbeat on its own, for when the chord is off: a soft, low, warm swell once a beat.
@@ -571,15 +590,24 @@ final class SynthState: @unchecked Sendable {
             for k in fade.indices where fade[k] != want[k] {
                 fade[k] = want[k] > fade[k] ? min(want[k], fade[k] + layerStep) : max(want[k], fade[k] - layerStep)
             }
+            // Glide toward the sleep depth: a full change takes at least half a minute.
+            if sleepDepth != sleepDepthTarget {
+                let step = Float(dt / 30)
+                sleepDepth = sleepDepthTarget > sleepDepth ? min(sleepDepthTarget, sleepDepth + step)
+                                                           : max(sleepDepthTarget, sleepDepth - step)
+            }
+            let sd = sleepDepth
+            let awake = 1 - sd
             var l: Float = 0
             var r: Float = 0
             if gain > 0 {
                 let fChord = fade[Self.iChord], fHeart = fade[Self.iHeart]
                 // The swell: on the chord when it plays, and on the other steady sounds when it doesn't.
-                let sg = 1 - fade[Self.iSwell] * swellDepth * Float(1 - breathEnvelope(share: share))
+                // Toward sleep it softens to about 40% of its depth.
+                let sg = 1 - fade[Self.iSwell] * swellDepth * (1 - 0.6 * sd) * Float(1 - breathEnvelope(share: share))
                 let og = 1 - (1 - fChord) * (1 - sg)
                 if fChord > 0 {
-                    let (pl, pr) = chord(detune: detune * Double(fHeart))
+                    let (pl, pr) = chord(detune: detune * Double(fHeart), upper: Double(1 - 0.8 * sd))
                     chordPower += slow * ((pl * pl + pr * pr) / 2 - chordPower)
                     // After the level is held steady, so the steadying doesn't flatten the swell.
                     let g = 0.02 / max(chordPower, 1e-8).squareRoot() * sg * fChord
@@ -626,19 +654,32 @@ final class SynthState: @unchecked Sendable {
                 }
                 if fade[Self.iDrops] > 0 {
                     let (dl, dr) = bucketDrop()
-                    l += dl * fade[Self.iDrops]; r += dr * fade[Self.iDrops]
+                    l += dl * fade[Self.iDrops] * awake; r += dr * fade[Self.iDrops] * awake
                 }
                 if fade[Self.iBowls] > 0 {
                     let (bl, br) = bowl()
                     l += bl * fade[Self.iBowls]; r += br * fade[Self.iBowls]
                 }
                 if fade[Self.iBreath] > 0 {
-                    let b = breathPacer(share: share) * fade[Self.iBreath]
+                    let b = breathPacer(share: share) * fade[Self.iBreath] * awake
                     l += b; r += b
                 }
                 if fade[Self.iBeat] > 0 {
-                    let (tl, tr) = beatSample()
-                    l += tl * fade[Self.iBeat]; r += tr * fade[Self.iBeat]
+                    // Toward sleep the beat slows from 6 to 3 a second and drops to half its level,
+                    // rather than stopping, so nothing about it changes all at once.
+                    let (tl, tr) = beatSample(beat: 6 - 3 * Double(sd))
+                    let bg = fade[Self.iBeat] * (1 - 0.5 * sd)
+                    l += tl * bg; r += tr * bg
+                }
+                // Toward sleep: everything comes down about 6 dB, and the low bed comes up beneath it,
+                // about as loud as the hum. It has no rhythm and no changes, so there's nothing in it to notice.
+                if sd > 0 {
+                    let down = 1 - 0.5 * sd
+                    l *= down; r *= down
+                    let bl = sleepBed(0), br = sleepBed(1)
+                    bedPower += slow * ((bl * bl + br * br) / 2 - bedPower)
+                    let g = 0.012 / max(bedPower, 1e-8).squareRoot() * sd
+                    l += bl * g; r += br * g
                 }
             }
             left[i] = max(-0.9, min(0.9, left[i] + l * gain))
