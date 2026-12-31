@@ -268,15 +268,17 @@ enum PracticeLibrary {
     static let sleepRange = 15...180
 
     /// The guide's lines in the sleep practice, when the voice is on: seconds from the start, and the clip.
-    /// Each comes further after the last, and then they simply stop. None of them mentions staying
-    /// awake, bells or an ending, and nothing says the meditation is over.
+    /// Each comes further after the last, and then they simply stop. They lean toward sinking lower and
+    /// letting go; none of them mentions staying awake, bells or an ending, and nothing says the
+    /// meditation is over. The second matches the slower 4-in, 8-out breath on screen.
     static let sleepLines: [(at: Double, clip: String)] = [
         (0, "intro_belly"),
-        (60, "path_relax_1"),
-        (150, "path_relax_2"),
-        (270, "path_relax_3"),
-        (450, "path_relax_4"),
-        (690, "close_rest"),
+        (60, "stand_sink"),
+        (150, "path_relax_1"),
+        (270, "path_relax_2"),
+        (420, "path_relax_3"),
+        (600, "path_relax_4"),
+        (810, "coach_heart_2"),
     ]
 
     /// The sleep practice: attention on a slowing breath at first, then less and less to follow, while the
@@ -288,7 +290,7 @@ enum PracticeLibrary {
     /// `rampMinutes` is how long the easing takes, from just after the first paced breaths.
     /// Left out, it's the meditation's length plus 15 minutes.
     static func sleepPractice(openingMinutes: Int, sleepMinutes: Int, lyingDown: Bool = true,
-                              rampMinutes: Double? = nil) -> Practice {
+                              rampMinutes: Double? = nil, deepSleepPulses: Bool = false) -> Practice {
         let opening = Double(min(max(openingMinutes, sleepOpeningRange.lowerBound), sleepOpeningRange.upperBound)) * 60
         let sleep = Double(min(max(sleepMinutes, sleepRange.lowerBound), sleepRange.upperBound)) * 60
         let total = opening + sleep
@@ -317,6 +319,7 @@ enum PracticeLibrary {
         practice.sleepRampStart = 60
         let ramp = rampMinutes ?? (opening / 60 + 15)
         practice.sleepRampSeconds = min(max(ramp, 10), 60) * 60
+        practice.deepSleepPulses = deepSleepPulses
         return practice
     }
 

@@ -144,6 +144,11 @@ final class Soundscape {
     /// about 6 dB, and a soft, steady, low rumble comes up underneath to cover sudden noises in the room.
     func setSleepDepth(_ depth: Double) { state.sleepDepthTarget = Float(max(0, min(1, depth))) }
 
+    /// How loud the deep sleep pulses are, 0 (silent) to 1. Soft swells of low pink noise, 0.8 a second,
+    /// in groups of about 10 seconds on and 5 off. The synth glides to a new level over half a minute
+    /// or more, so they never start or stop all at once.
+    func setPulses(_ level: Double) { state.pulsesTarget = Float(max(0, min(1, level))) }
+
     /// A soft two-note tone to say a voice command was heard: rising for yes, falling for undo.
     func chime(rising: Bool) { state.chimeRising = rising; state.chimeRequests &+= 1 }
 
@@ -247,6 +252,12 @@ final class SynthState: @unchecked Sendable {
     private var sleepDepth: Float = 0
     private var bedLow: [Float] = [0, 0]
     private var bedPower: Float = 0.1
+    var pulsesTarget: Float = 0
+    private var pulsesLevel: Float = 0
+    private var pulseClock: Double = 0
+    private var pulsePink = [Float](repeating: 0, count: 7)
+    private var pulseLow: Float = 0
+    private var pulsePower: Float = 0.01
     var chimeRequests: UInt32 = 0
     var chimeRising = true
     private var chimesPlayed: UInt32 = 0
@@ -520,6 +531,32 @@ final class SynthState: @unchecked Sendable {
         return Float(tone * env) * 0.03
     }
 
+    /// One deep sleep pulse sample: pink noise, softened above about 1 kHz, shaped into slow swells.
+    /// Each swell rises and falls over half a second, one every 1.25 seconds (0.8 a second), in groups
+    /// of 10 seconds with 5 quiet seconds between, and each group eases in and out over a second.
+    private func pulse() -> Float {
+        let x = white()
+        pulsePink[0] = 0.99886 * pulsePink[0] + x * 0.0555179
+        pulsePink[1] = 0.99332 * pulsePink[1] + x * 0.0750759
+        pulsePink[2] = 0.96900 * pulsePink[2] + x * 0.1538520
+        pulsePink[3] = 0.86650 * pulsePink[3] + x * 0.3104856
+        pulsePink[4] = 0.55000 * pulsePink[4] + x * 0.5329522
+        pulsePink[5] = -0.7616 * pulsePink[5] - x * 0.0168980
+        let y = pulsePink[0] + pulsePink[1] + pulsePink[2] + pulsePink[3] + pulsePink[4] + pulsePink[5]
+            + pulsePink[6] + x * 0.5362
+        pulsePink[6] = x * 0.115926
+        pulseLow += coefficient(1000) * (y - pulseLow)
+        pulsePower += Float(dt / 20) * (pulseLow * pulseLow - pulsePower)
+        let noise = pulseLow / max(pulsePower, 1e-8).squareRoot()
+        pulseClock += dt
+        if pulseClock >= 15 { pulseClock -= 15 }
+        let group = min(1, max(0, min(pulseClock, 10 - pulseClock)))
+        let groupGate = 0.5 - 0.5 * cos(.pi * group)
+        let p = pulseClock.truncatingRemainder(dividingBy: 1.25)
+        let swell = p < 0.5 ? pow(sin(.pi * p / 0.5), 2) : 0
+        return noise * Float(swell * groupGate)
+    }
+
     /// The sleep bed: brown noise, low-passed to a soft rumble, the same in both ears.
     private func sleepBed(_ c: Int) -> Float {
         let x = brownNoise(c)
@@ -680,6 +717,16 @@ final class SynthState: @unchecked Sendable {
                     bedPower += slow * ((bl * bl + br * br) / 2 - bedPower)
                     let g = 0.008 / max(bedPower, 1e-8).squareRoot() * sd
                     l += bl * g; r += br * g
+                }
+                // The deep sleep pulses, the same in both ears, a little under the bed at their loudest.
+                if pulsesLevel != pulsesTarget {
+                    let step = Float(dt / 30)
+                    pulsesLevel = pulsesTarget > pulsesLevel ? min(pulsesTarget, pulsesLevel + step)
+                                                             : max(pulsesTarget, pulsesLevel - step)
+                }
+                if pulsesLevel > 0 {
+                    let pv = pulse() * 0.007 * pulsesLevel
+                    l += pv; r += pv
                 }
             }
             left[i] = max(-0.9, min(0.9, left[i] + l * gain))

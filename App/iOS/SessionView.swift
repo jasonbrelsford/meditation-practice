@@ -364,6 +364,7 @@ struct SessionView: View {
         sleepLearner.update(seconds: player.totalElapsed, stillness: stillness,
                             heartRate: watch.isLive ? watch.heartRate : nil)
         if let at = sleepLearner.settledAt { player.markSettled(at: at) }
+        player.noteStillness(stillness)
     }
 
     /// Sleep dims the screen two minutes after the start, or 30 seconds after a tap.
