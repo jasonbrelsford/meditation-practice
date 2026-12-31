@@ -130,6 +130,8 @@ enum Prefs {
     static let sleepSettles = "sleepSettlesV2"
     /// The guide's quiet lines at the start of Sleep: off unless switched on.
     static let sleepVoice = "sleepVoice"
+    /// Soft slow pulses in Sleep once the sound has eased down: on unless switched off.
+    static let sleepPulses = "sleepDeepPulses"
     /// What was said about changes ("I like that", "I don't want that"), as JSON.
     static let voiceFeedback = "voiceFeedback"
     static let sound = "sound"

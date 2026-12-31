@@ -38,7 +38,26 @@ def ease(x):
     return 0.5 - 0.5 * np.cos(np.pi * x)
 
 
-def render(depth, level=0.35):
+def pulses(n):
+    """The deep sleep pulses, as in the app: pink noise softened above 1 kHz, normalised, shaped into
+    half-second swells every 1.25 s, in 10 s groups with 5 s gaps, each group easing in and out over 1 s."""
+    t = np.arange(n) / SR
+    white = rng.uniform(-1, 1, n)
+    # Paul Kellet's pink filter, approximated by summed one-pole sections.
+    b = [0.99886, 0.99332, 0.96900, 0.86650, 0.55000]
+    g = [0.0555179, 0.0750759, 0.1538520, 0.3104856, 0.5329522]
+    y = sum(lfilter([gi], [1, -bi], white) for bi, gi in zip(b, g)) + white * 0.5362
+    y = onepole(y, 1000)
+    y = y / np.sqrt(np.maximum(follower(y * y, 20), 1e-8))
+    c = t % 15
+    group = np.clip(np.minimum(c, 10 - c), 0, 1)
+    gate = 0.5 - 0.5 * np.cos(np.pi * group)
+    p = t % 1.25
+    swell = np.where(p < 0.5, np.sin(np.pi * p / 0.5) ** 2, 0)
+    return y * swell * gate
+
+
+def render(depth, level=0.35, pulse_level=None):
     n = len(depth)
     t = np.arange(n) / SR
     d = depth
@@ -81,6 +100,9 @@ def render(depth, level=0.35):
     bp = follower((bed[0] ** 2 + bed[1] ** 2) / 2, 20)
     gb = 0.008 / np.sqrt(bp) * d
     L += bed[0] * gb; R += bed[1] * gb
+    if pulse_level is not None:
+        pv = pulses(n) * 0.007 * pulse_level
+        L += pv; R += pv
     # Master level, faded in over 6 seconds as the app does.
     gain = level * 2.5 * np.minimum(1, t / 6)
     out = np.stack([L * gain, R * gain], axis=1)
@@ -132,3 +154,10 @@ if __name__ == "__main__":
     checks("sleep-sound-settled", b[: -int(4 * SR)])
     b = fade_ends(b)
     write_m4a(f"{out}/sleep-sound-settled.m4a", b)
+    # The settled sound with the deep sleep pulses: they glide in over 30 s (in the app, 10 minutes).
+    n3 = int(160 * SR)
+    t3 = np.arange(n3) / SR
+    c = render(np.ones(n3), pulse_level=np.clip((t3 - 10) / 30, 0, 1))[int(10 * SR):]
+    checks("sleep-deep-pulses", c[: -int(4 * SR)])
+    c = fade_ends(c)
+    write_m4a(f"{out}/sleep-deep-pulses.m4a", c)

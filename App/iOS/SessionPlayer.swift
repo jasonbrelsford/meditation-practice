@@ -82,7 +82,18 @@ final class SessionPlayer {
     /// In the sleep practice the guide speaks quietly, and not at all once you've settled or the
     /// sound is well on its way toward sleep.
     static let sleepVoiceLevel: Float = 0.6
-    private var sleepVoiceAllowed: Bool { sleepSettledAt == nil && sleepDepth < 0.4 }
+    private var sleepVoiceAllowed: Bool { sleepSettledAt == nil && sleepDepth < 0.55 }
+
+    /// The deep sleep pulses: how loud now (0 to 1), when they were first allowed, and when you last moved.
+    private(set) var pulseLevel: Double = 0
+    private var pulsesEligibleSince: Double?
+    private var lastStir: Double?
+
+    /// How still you've been this second (0 to 1, nil with no reading). Moving pauses the pulses.
+    func noteStillness(_ stillness: Double?) {
+        guard practice.isSleep, let s = stillness, s < 0.6 else { return }
+        lastStir = totalElapsed
+    }
 
     /// The phone found you settled: the sound finishes easing toward sleep over the next few minutes.
     func markSettled(at seconds: Double) {
@@ -260,6 +271,15 @@ final class SessionPlayer {
             sleepDepth = SleepLearner.depth(seconds: totalElapsed, start: practice.sleepRampStart,
                                             ramp: practice.sleepRampSeconds, settledAt: sleepSettledAt)
             soundscape.setSleepDepth(sleepDepth)
+            if practice.deepSleepPulses {
+                if pulsesEligibleSince == nil, sleepDepth >= SleepLearner.pulsesFromDepth,
+                   totalElapsed >= SleepLearner.pulsesNotBefore {
+                    pulsesEligibleSince = totalElapsed
+                }
+                pulseLevel = SleepLearner.pulseLevel(seconds: totalElapsed, eligibleSince: pulsesEligibleSince,
+                                                     lastStir: lastStir, remaining: remaining)
+                soundscape.setPulses(pulseLevel)
+            }
             // The guide's voice comes down with the sound, and stops if you've settled.
             voice.volume = Self.sleepVoiceLevel * Float(1 - sleepDepth)
             if !sleepVoiceAllowed, voice.isPlaying { voice.fadeOut() }

@@ -22,6 +22,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.sleepLength) private var sleepLength = 60
     @AppStorage(Prefs.sleepSettles) private var sleepSettles = ""
     @AppStorage(Prefs.sleepVoice) private var sleepVoice = false
+    @AppStorage(Prefs.sleepPulses) private var sleepPulses = true
 
     @State private var running: Practice?
 
@@ -38,7 +39,8 @@ struct PracticeSetupView: View {
                                              guidance: guidance, lyingDown: lyingDown)
         case .sleep:
             return PracticeLibrary.sleepPractice(openingMinutes: sleepOpening, sleepMinutes: sleepLength,
-                                                 lyingDown: lyingDown, rampMinutes: learnedRamp)
+                                                 lyingDown: lyingDown, rampMinutes: learnedRamp,
+                                                 deepSleepPulses: sleepPulses)
         }
     }
 
@@ -88,8 +90,12 @@ struct PracticeSetupView: View {
                             Text("Then sleep sound: \(Self.hours(sleepLength))")
                         }
                         Text(sleepNote).font(.footnote).foregroundStyle(.secondary)
+                        Toggle("Deep sleep pulses", isOn: $sleepPulses)
+                        Text("Made to encourage deep sleep. Once the sound has eased all the way down, soft, slow swells of low noise come and go under it, about one a second, in groups with short gaps between. They fade in over ten minutes, pause for a couple of minutes when you move, and stop before the end. They're quieter than the rest of the sound.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                         Toggle("Guide voice", isOn: $sleepVoice)
-                        Text("When it's on, the guide says a few quiet lines at the start about the breath and letting the body go soft. Each comes later than the last, and then they stop. Nothing tells you the meditation is over.")
+                        Text("When it's on, the guide says a few quiet lines at the start about the breath sinking lower and the body going soft. Each comes later than the last, and then they stop. Nothing tells you the meditation is over.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         if sleepVoice {
