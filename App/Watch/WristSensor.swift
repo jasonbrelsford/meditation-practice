@@ -8,6 +8,9 @@ import WatchConnectivity
 @MainActor
 @Observable
 final class WristSensor: NSObject {
+    /// The one sensor the Watch app and its app delegate share, so a session the phone
+    /// starts (through HealthKit's startWatchApp) runs on the same sensor the screen shows.
+    static let shared = WristSensor()
     private(set) var isRunning = false
     private(set) var heartRate: Double?
     private(set) var stillness: Double?
@@ -32,6 +35,7 @@ final class WristSensor: NSObject {
     }
 
     func start() {
+        guard !isRunning else { return }
         guard HKHealthStore.isHealthDataAvailable() else {
             errorMessage = "Health data isn't available on this Watch."
             return

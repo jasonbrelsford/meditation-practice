@@ -77,7 +77,7 @@ struct PracticeSetupView: View {
                     }
                     .pickerStyle(.segmented)
                     if lyingDown {
-                        Text("Lay the phone flat on your belly, screen up, just below the ribs, so it can follow your breathing. Wear your Apple Watch and open Orbit on it for heart rate.")
+                        Text("Lay the phone flat on your belly, screen up, just below the ribs, so it can follow your breathing. Wear your Apple Watch: Orbit starts on it by itself when you begin here, and brings heart rate with it.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         NavigationLink("Try the 2-minute breathing test first") { BreathTestView() }

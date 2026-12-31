@@ -118,6 +118,7 @@ struct SessionView: View {
                 listener.start()
             }
             player.start()
+            watch.requestWatchStart()
             body_.start()
             head.start()
         }

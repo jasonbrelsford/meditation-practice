@@ -1,8 +1,20 @@
+import HealthKit
 import SwiftUI
+import WatchKit
+
+/// Receives the workout configuration the iPhone sends when a session begins there
+/// (HealthKit's startWatchApp) and starts the sensor, so nobody has to tap Start
+/// on the Watch first.
+final class WatchAppDelegate: NSObject, WKApplicationDelegate {
+    func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
+        Task { @MainActor in WristSensor.shared.start() }
+    }
+}
 
 @main
 struct MeditationPracticeWatchApp: App {
-    @State private var sensor = WristSensor()
+    @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var delegate
+    @State private var sensor = WristSensor.shared
 
     var body: some Scene {
         WindowGroup {
@@ -41,7 +53,7 @@ struct WatchHomeView: View {
                     Label("End", systemImage: "stop.fill")
                 }
             } else {
-                Text("Start here, then begin on your iPhone. Heart rate and stillness go to the phone.")
+                Text("Begin on your iPhone and this starts by itself — or start here first. Heart rate and stillness go to the phone.")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)

@@ -1,4 +1,5 @@
 import CoreMotion
+import HealthKit
 import Observation
 import WatchConnectivity
 
@@ -181,6 +182,18 @@ final class WatchLink: NSObject, WCSessionDelegate {
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
+    }
+
+    /// Ask the Watch app to start its session by itself: HealthKit wakes the Watch app with
+    /// this workout configuration and it begins on its own, the way golf apps start a round
+    /// from the phone. If the Watch app has never been opened, or its Health permission was
+    /// never given, this quietly does nothing and the person can still start it by hand.
+    func requestWatchStart() {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        let config = HKWorkoutConfiguration()
+        config.activityType = .mindAndBody
+        config.locationType = .indoor
+        HKHealthStore().startWatchApp(with: config) { _, _ in }
     }
 
     /// Ask the Watch to end its session quietly, for example when a sleep sit ends by itself.
