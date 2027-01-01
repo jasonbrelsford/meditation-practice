@@ -162,9 +162,9 @@ struct PracticeSetupView: View {
                 Text("Noticing")
             } footer: {
                 if sleeping {
-                    Text("The phone feels how still you are, and an Apple Watch adds heart rate. Orbit uses them only to notice when you've settled, so the sound can finish easing down, and to learn how long that usually takes you. Nothing leaves your phone.")
+                    Text("The phone feels how still you are, and an Apple Watch adds heart rate. Orbit uses them only to notice when you've settled, so the sound can finish easing down, and to learn how long that usually takes you. These readings never leave your phone.")
                 } else {
-                    Text("The phone feels how still you are, and counts your breaths when it rests on your belly. AirPods notice your head drifting. An Apple Watch adds heart rate. Coaching speaks only when a reading calls for it, at most once every 5 minutes. Stay-awake taps need an Apple Watch: if your head drops suddenly with AirPods in, or your wrist slumps after a long still spell, the Watch taps softly, then more firmly if nothing changes. They react to those movements only, not to stillness, and can't tell whether you're asleep. Nothing leaves your phone.")
+                    Text("The phone feels how still you are, and counts your breaths when it rests on your belly. AirPods notice your head drifting. An Apple Watch adds heart rate. Coaching speaks only when a reading calls for it, at most once every 5 minutes. Stay-awake taps need an Apple Watch: if your head drops suddenly with AirPods in, or your wrist slumps after a long still spell, the Watch taps softly, then more firmly if nothing changes. They react to those movements only, not to stillness, and can't tell whether you're asleep. These readings never leave your phone.")
                 }
             }
 
