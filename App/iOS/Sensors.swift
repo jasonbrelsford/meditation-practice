@@ -229,11 +229,17 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     /// A stay-awake tap on the wrist. Only sent while the Watch can be reached right now, so a tap
     /// never arrives late.
-    func sendTap(level: Int) {
+    /// `reached` runs when the Watch says it played the tap. Returns whether the tap was sent.
+    @discardableResult
+    func sendTap(level: Int, reached: @escaping @MainActor () -> Void = {}) -> Bool {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
-              WCSession.default.isReachable else { return }
+              WCSession.default.isReachable else { return false }
         WCSession.default.sendMessage([WatchKeys.command: "tap", WatchKeys.tapLevel: level],
-                                      replyHandler: nil, errorHandler: nil)
+                                      replyHandler: { reply in
+                                          guard reply["played"] as? Bool == true else { return }
+                                          Task { @MainActor in reached() }
+                                      }, errorHandler: nil)
+        return true
     }
 
     /// Stay-awake taps switched off: the Watch drops any tap still to come (the firmest tap's second buzz).

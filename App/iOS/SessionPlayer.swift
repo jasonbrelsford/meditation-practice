@@ -11,6 +11,8 @@ final class SessionPlayer {
     var bellOn: Bool
     /// The phone's soft taps at each point and when the time is up.
     private(set) var tapsOn: Bool
+    /// How many times the phone tapped in this session.
+    private(set) var phoneTaps = 0
 
     private(set) var stepIndex = 0
     private(set) var stepElapsed: Double = 0
@@ -351,7 +353,10 @@ final class SessionPlayer {
         isOvertime = true
         // The end bell, unless bells are off, and a soft tap, unless taps are off.
         if bellOn { bell.ring() }
-        if tapsOn { haptics.impactOccurred(intensity: bellOn ? 0.7 : 0.5) }
+        if tapsOn {
+            haptics.impactOccurred(intensity: bellOn ? 0.7 : 0.5)
+            phoneTaps += 1
+        }
         if voiceOn, !practice.endClips.isEmpty {
             voice.play(practice.endClips, after: 2.5)
         }
@@ -373,6 +378,7 @@ final class SessionPlayer {
         }
         if tapsOn, step.focus != nil, !practice.isSleep {
             haptics.impactOccurred(intensity: 0.5)
+            phoneTaps += 1
         }
         guard voiceOn, !step.clips.isEmpty, !practice.isSleep || sleepVoiceAllowed else {
             voice.stop()

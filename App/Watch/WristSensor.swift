@@ -305,6 +305,21 @@ extension WristSensor: WCSessionDelegate {
         handle(message)
     }
 
+    // A stay-awake tap asks for an answer, so the phone can count the taps that reached the Watch.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                             replyHandler: @escaping ([String: Any]) -> Void) {
+        if message[WatchKeys.command] as? String == "tap" {
+            let level = message[WatchKeys.tapLevel] as? Int ?? 1
+            Task { @MainActor in
+                self.tap(level: level)
+                replyHandler(["played": true])
+            }
+        } else {
+            handle(message)
+            replyHandler([:])
+        }
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         if userInfo[WatchKeys.command] as? String == "stop" { Task { @MainActor in self.stopIfRunning() } }
     }
