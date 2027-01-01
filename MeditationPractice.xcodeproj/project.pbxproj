@@ -455,7 +455,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				CODE_SIGN_ENTITLEMENTS = Config/iOS.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.brelsfordsoftware.meditationpractice;
 				PRODUCT_NAME = MeditationPractice;
 				SDKROOT = iphoneos;
@@ -490,7 +489,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				CODE_SIGN_ENTITLEMENTS = Config/iOS.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.brelsfordsoftware.meditationpractice;
 				PRODUCT_NAME = MeditationPractice;
 				SDKROOT = iphoneos;
