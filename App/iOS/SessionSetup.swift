@@ -183,3 +183,40 @@ struct SessionSetup: Codable, Hashable {
         return s
     }
 }
+
+/// Remembers which tips were shown lately, and makes a tip's change for next time.
+enum TipMemory {
+    static let quietDays = 3.0
+
+    static func recentlyShown(defaults d: UserDefaults = .standard, now: Date = .now) -> Set<String> {
+        let shown = load(d)
+        return Set(shown.filter { now.timeIntervalSince1970 - $0.value < quietDays * 86_400 }.keys)
+    }
+
+    static func markShown(_ id: String, defaults d: UserDefaults = .standard, now: Date = .now) {
+        var shown = load(d)
+        shown[id] = now.timeIntervalSince1970
+        if let data = try? JSONEncoder().encode(shown) { d.set(String(data: data, encoding: .utf8), forKey: Prefs.tipsShown) }
+    }
+
+    /// "Try it next time": change that one setting, as setup will start from it.
+    static func apply(_ change: SessionTip.Change, defaults d: UserDefaults = .standard) {
+        switch change {
+        case .layer(let id, let on):
+            var layers = Set<SoundLayer>(saved: d.string(forKey: Prefs.soundLayers) ?? SoundLayer.defaults.saved)
+            guard let layer = SoundLayer(rawValue: id) else { return }
+            if on { layers.insert(layer) } else { layers.remove(layer) }
+            d.set(layers.saved, forKey: Prefs.soundLayers)
+        case .lyingDown(let lying):
+            d.set(lying, forKey: Prefs.lyingDown)
+        case .guidance(let level):
+            d.set(level, forKey: Prefs.guidance)
+        }
+    }
+
+    private static func load(_ d: UserDefaults) -> [String: Double] {
+        guard let s = d.string(forKey: Prefs.tipsShown), let data = s.data(using: .utf8),
+              let m = try? JSONDecoder().decode([String: Double].self, from: data) else { return [:] }
+        return m
+    }
+}

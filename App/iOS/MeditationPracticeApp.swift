@@ -166,6 +166,10 @@ enum Prefs {
     static let stayAwake = "stayAwakeTaps"
     /// The phone's own soft taps, at each point and when the time is up: on unless switched off.
     static let phoneTaps = "phoneTaps"
+    /// A short written tip after a sit, from your own rated sits: on unless switched off.
+    static let tips = "tipsAfterSession"
+    /// When each tip was last shown, as JSON ({"layer:rain": 1798800000}), so it isn't repeated soon.
+    static let tipsShown = "tipsShown"
 }
 
 enum GuideVoice {

@@ -972,6 +972,53 @@ final class PracticeTests: XCTestCase {
         XCTAssertNil(SessionSetup(json: json)?.tapsOn)
     }
 
+    // MARK: - Tips after a session
+
+    private func sit(_ rating: Int, sound: String, lying: Bool = false, guidance: String = "asNeeded") -> SitFeatures {
+        SitFeatures(date: .now, practice: "Open Sit", minutes: 30, rating: rating, guidance: guidance,
+                    sound: sound, lyingDown: lying)
+    }
+
+    func testSomeoneWhoDoesBetterWithRainOffGetsThatTip() {
+        var sits: [SitFeatures] = []
+        for r in [3, 2, 3, 3, 2, 3, 3, 2, 3, 3] { sits.append(sit(r, sound: "chord+rain")) }
+        for r in [5, 4, 5, 4, 5, 4, 5, 5, 4, 5] { sits.append(sit(r, sound: "chord")) }
+        let tip = SessionTips(sits: sits).tip(after: .init(layers: ["chord", "rain"], lyingDown: false, guidance: "asNeeded"))
+        XCTAssertEqual(tip?.change, .layer(id: "rain", on: false))
+        XCTAssertTrue(tip?.text.contains("light rain off higher") ?? false, tip?.text ?? "")
+        XCTAssertFalse(tip?.text.lowercased().contains("because") ?? true)
+        // Already had it off: nothing useful to say.
+        XCTAssertNil(SessionTips(sits: sits).tip(after: .init(layers: ["chord"], lyingDown: false, guidance: "asNeeded")))
+        // Shown lately: not again for now.
+        XCTAssertNil(SessionTips(sits: sits).tip(after: .init(layers: ["chord", "rain"], lyingDown: false, guidance: "asNeeded"),
+                                                 recentlyShown: ["layer:rain"]))
+    }
+
+    func testRandomRatingsRarelyGetAConfidentTip() {
+        var generator = SeededGenerator(seed: 7)
+        var tips = 0
+        let people = 300
+        for _ in 0..<people {
+            let sits = (0..<20).map { _ in
+                sit(Int.random(in: 1...5, using: &generator),
+                    sound: ["chord", "rain", "waves", "bowls"].filter { _ in Bool.random(using: &generator) }.joined(separator: "+"),
+                    lying: Bool.random(using: &generator),
+                    guidance: ["asNeeded", "light", "silent"].randomElement(using: &generator)!)
+            }
+            let now = SessionTips.Now(layers: ["chord", "rain", "waves", "bowls"].filter { _ in Bool.random(using: &generator) }
+                                        .reduce(into: Set<String>()) { $0.insert($1) },
+                                      lyingDown: Bool.random(using: &generator), guidance: "light")
+            if SessionTips(sits: sits).tip(after: now) != nil { tips += 1 }
+        }
+        XCTAssertLessThan(Double(tips) / Double(people), 0.05)
+    }
+
+    func testTooFewSitsGiveNoTip() {
+        let sits = [sit(1, sound: "chord+rain"), sit(1, sound: "chord+rain"), sit(5, sound: "chord"),
+                    sit(5, sound: "chord"), sit(5, sound: "chord")]
+        XCTAssertNil(SessionTips(sits: sits).tip(after: .init(layers: ["chord", "rain"], lyingDown: false, guidance: "asNeeded")))
+    }
+
     func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {
         for g in Guidance.allCases {
             XCTAssertFalse(g.note(bells: false).lowercased().contains("a bell"), "\(g)")
@@ -980,3 +1027,17 @@ final class PracticeTests: XCTestCase {
         XCTAssertTrue(Guidance.silent.note(bells: true).contains("bell"))
     }
 }
+
+/// A repeatable random number source for the simulated people in the tip tests.
+struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed &+ 0x9E3779B97F4A7C15 }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
