@@ -3,6 +3,7 @@ import SwiftData
 
 struct HomeView: View {
     @Query(sort: \SessionRecord.date, order: .reverse) private var records: [SessionRecord]
+    @AppStorage(Prefs.tips) private var tipsOn = true
 
     var body: some View {
         NavigationStack {
@@ -106,6 +107,7 @@ struct HomeView: View {
 
                 Section {
                     NavigationLink("Background sound") { SoundSettingsView() }
+                    Toggle("Tips after a session", isOn: $tipsOn)
                     PlusLink { VoiceCommandsView() } label: { Text("Voice commands") }
                     NavigationLink {
                         PlusView()

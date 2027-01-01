@@ -34,6 +34,9 @@ struct SessionView: View {
     @State private var startSetup: SessionSetup
     @State private var stayAwakeSent = 0
     @State private var stayAwakeReached = 0
+    @AppStorage(Prefs.tips) private var tipsOn = true
+    /// Worked out once, when the end screen opens.
+    @State private var summaryTip: SessionTip?
     /// When the session was paused, to know whether the Watch ended its session meanwhile.
     @State private var pausedAt: Date?
 
@@ -192,6 +195,7 @@ struct SessionView: View {
             sendWatchStatus()
         }
         .onChange(of: tapsOn) { _, on in player.setTapsOn(on) }
+        .onChange(of: showSummary) { _, showing in if showing { summaryTip = makeTip() } }
         .onChange(of: player.isFinished) { _, finished in
             guard finished else { return }
             watch.sendSessionEnded()
@@ -210,6 +214,9 @@ struct SessionView: View {
                 endHeartRate: watch.isLive ? watch.heartRate : nil,
                 alreadySaved: player.practice.isSleep && saved,
                 battery: batteryStart.flatMap { start in Self.battery().map { (start: start, end: $0) } },
+                tip: summaryTip,
+                onTryTip: { TipMemory.apply($0.change) },
+                onTipsOff: { tipsOn = false },
                 onSave: { note, rating in save(note: note, rating: rating) },
                 onClose: { dismiss() }
             )
@@ -421,6 +428,21 @@ struct SessionView: View {
         sleepLearner.update(seconds: player.totalElapsed, stillness: stillness,
                             heartRate: watch.isLive ? watch.heartRate : nil)
         if let at = sleepLearner.settledAt { player.markSettled(at: at) }
+    }
+
+    // MARK: - A tip after the session
+
+    /// One tip from past rated sits, never in Sleep. Marked as shown so it doesn't repeat for a few days.
+    private func makeTip() -> SessionTip? {
+        guard tipsOn, !player.practice.isSleep else { return nil }
+        var descriptor = FetchDescriptor<SessionRecord>(sortBy: [SortDescriptor(\.date, order: .reverse)])
+        descriptor.fetchLimit = 200
+        let sits = ((try? modelContext.fetch(descriptor)) ?? []).filter { !$0.sleep }.map(\.features)
+        let now = SessionTips.Now(layers: Set(player.layersPlayed.map(\.rawValue)), lyingDown: options.lyingDown,
+                                  guidance: options.guidance?.rawValue ?? "")
+        let tip = SessionTips(sits: sits).tip(after: now, recentlyShown: TipMemory.recentlyShown())
+        if let tip { TipMemory.markShown(tip.id) }
+        return tip
     }
 
     // MARK: - The Watch during a session
@@ -639,11 +661,19 @@ struct SummaryView: View {
     let endHeartRate: Double?
     var alreadySaved = false
     var battery: (start: Double, end: Double)?
+    /// One tip for next time from your own rated sits, when there's something worth saying.
+    var tip: SessionTip?
+    /// A tip from what people who share do. Empty until sharing has real data behind it.
+    var communityTip: String?
+    var onTryTip: (SessionTip) -> Void = { _ in }
+    var onTipsOff: () -> Void = {}
     let onSave: (String, Int) -> Void
     let onClose: () -> Void
 
     @State private var note = ""
     @State private var rating = 0
+    @State private var tipTried = false
+    @State private var tipsHidden = false
 
     var body: some View {
         NavigationStack {
@@ -688,6 +718,32 @@ struct SummaryView: View {
                 } footer: {
                     Text("1 is restless, 5 is very settled. After five rated sits, Your patterns compares what went with your better sits. It all stays on this phone.")
                 }
+                }
+                if !alreadySaved, !tipsHidden, let tip {
+                    Section {
+                        Text(tip.text)
+                        if tipTried {
+                            Label("Set for next time", systemImage: "checkmark")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Button("Try it next time") {
+                                onTryTip(tip)
+                                tipTried = true
+                            }
+                        }
+                        Button("Turn off tips", role: .destructive) {
+                            onTipsOff()
+                            tipsHidden = true
+                        }
+                        .font(.footnote)
+                    } header: {
+                        Text("A tip for next time")
+                    } footer: {
+                        Text("From your own rated sits, on this phone. It shows what you rated higher, not what caused it. You can turn tips back on at the bottom of the home screen.")
+                    }
+                }
+                if !alreadySaved, !tipsHidden, let communityTip {
+                    Section("What others do") { Text(communityTip) }
                 }
             }
             .navigationTitle("Well done")
