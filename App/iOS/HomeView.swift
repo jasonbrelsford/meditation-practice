@@ -93,7 +93,11 @@ struct HomeView: View {
                         StreakRow(records: records)
                         PlusLink { PatternsView() } label: { Text("Your patterns") }
                         ForEach(records.prefix(20)) { record in
-                            HistoryRow(record: record)
+                            NavigationLink {
+                                SessionDetailView(record: record)
+                            } label: {
+                                HistoryRow(record: record)
+                            }
                         }
                     }
                 } header: {

@@ -909,6 +909,69 @@ final class PracticeTests: XCTestCase {
         XCTAssertTrue(Guidance.silent.note(bells: false, taps: false).contains("nothing marks the end"))
     }
 
+    // MARK: - Saved session settings and Repeat
+
+    private func freshDefaults() -> UserDefaults {
+        let name = "test-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    func testASessionsSettingsRoundTripAndRepeatPutsThemBack() {
+        let d = freshDefaults()
+        d.set(45, forKey: Prefs.sitMinutes)
+        d.set(Guidance.light.rawValue, forKey: Prefs.guidance)
+        d.set(false, forKey: Prefs.bell)
+        d.set(true, forKey: Prefs.stayAwake)
+        let setup = SessionSetup.current(kind: .openSit, pathStage: 0, pathMinutes: nil, lyingDown: false,
+                                         placement: "lap", defaults: d)
+        XCTAssertEqual(SessionSetup(json: setup.json), setup)
+        XCTAssertTrue(setup.rows.contains { $0.label == "Length" && $0.value == "45 min" })
+        XCTAssertTrue(setup.rows.contains { $0.label == "Bells" && $0.value == "Off" })
+
+        let other = freshDefaults()
+        setup.apply(to: other)
+        XCTAssertEqual(other.integer(forKey: Prefs.sitMinutes), 45)
+        XCTAssertEqual(other.string(forKey: Prefs.guidance), Guidance.light.rawValue)
+        XCTAssertEqual(other.object(forKey: Prefs.bell) as? Bool, false)
+        XCTAssertEqual(SessionSetup.current(kind: .openSit, pathStage: 0, pathMinutes: nil, lyingDown: false,
+                                            placement: "lap", defaults: other), setup)
+    }
+
+    func testChangesDuringASessionAreListed() {
+        var start = SessionSetup(kind: .openSit)
+        start.sitMinutes = 30
+        start.bellOn = true
+        var end = start
+        end.sitMinutes = 45
+        XCTAssertEqual(SessionSetup.changes(from: start, to: end), ["Length: 30 min to 45 min"])
+        XCTAssertEqual(SessionSetup.changes(from: start, to: start), [])
+    }
+
+    func testOlderSessionsShowWhatTheySavedAndCanStillBeRepeated() {
+        XCTAssertNil(SessionSetup(json: ""))
+        let sit = SessionSetup.fromOlder(title: "Open Sit", sleep: false, pathStage: 0, guidance: Guidance.silent.rawValue,
+                                         sound: "chord", lyingDown: true, setSeconds: 1800)
+        XCTAssertEqual(sit?.kind, .openSit)
+        XCTAssertEqual(sit?.sitMinutes, 30)
+        XCTAssertEqual(sit?.lyingDown, true)
+        XCTAssertNil(sit?.bellOn, "not saved, so Repeat leaves the current setting")
+        XCTAssertEqual(SessionSetup.fromOlder(title: "Sleep", sleep: true, pathStage: 0, guidance: "", sound: "",
+                                              lyingDown: true, setSeconds: 4200)?.kind, .sleep)
+        XCTAssertEqual(SessionSetup.fromOlder(title: "Set it down", sleep: false, pathStage: 1, guidance: "", sound: "",
+                                              lyingDown: false, setSeconds: 900)?.kind, .path)
+        XCTAssertNil(SessionSetup.fromOlder(title: "Something else", sleep: false, pathStage: 0, guidance: "", sound: "",
+                                            lyingDown: false, setSeconds: 0))
+    }
+
+    func testASettingAddedLaterReadsAsNotSaved() {
+        // A record written by this build, missing a field a later build might add, still decodes.
+        let json = #"{"kind":"openSit","pathStage":0,"sitMinutes":20}"#
+        XCTAssertEqual(SessionSetup(json: json)?.sitMinutes, 20)
+        XCTAssertNil(SessionSetup(json: json)?.tapsOn)
+    }
+
     func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {
         for g in Guidance.allCases {
             XCTAssertFalse(g.note(bells: false).lowercased().contains("a bell"), "\(g)")

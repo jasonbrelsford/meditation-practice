@@ -30,6 +30,10 @@ struct SessionView: View {
     /// Why the last change asked from the Watch couldn't be made.
     @State private var watchNote: String?
     @State private var statusTick = 0
+    /// The settings this session started with, for its record.
+    @State private var startSetup: SessionSetup
+    @State private var stayAwakeSent = 0
+    @State private var stayAwakeReached = 0
     /// When the session was paused, to know whether the Watch ended its session meanwhile.
     @State private var pausedAt: Date?
 
@@ -54,6 +58,10 @@ struct SessionView: View {
                                                   tapsOn: options.tapsOn))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         _pathMinutes = State(initialValue: max(5, practice.minutes))
+        _startSetup = State(initialValue: SessionSetup.current(
+            kind: practice.kind, pathStage: practice.pathStage,
+            pathMinutes: practice.kind == .path ? practice.minutes : nil,
+            lyingDown: options.lyingDown, placement: options.placement.rawValue))
         var coach = Coach()
         coach.enabled = options.coachOn
         _coach = State(initialValue: coach)
@@ -478,7 +486,9 @@ struct SessionView: View {
         let level = tapper.update(at: Date.now.timeIntervalSinceReferenceDate,
                                   headDrift: head.isConnected ? head.driftDegrees : nil,
                                   wristSlumps: watch.wristSlumps, active: active)
-        if let level { watch.sendTap(level: level) }
+        if let level, watch.sendTap(level: level, reached: { stayAwakeReached += 1 }) {
+            stayAwakeSent += 1
+        }
     }
 
     /// Sleep dims the screen two minutes after the start, or 30 seconds after a tap.
@@ -531,7 +541,16 @@ struct SessionView: View {
             setSeconds: player.practice.totalSeconds,
             batteryStart: batteryStart,
             batteryEnd: Self.battery(),
-            sleep: player.practice.isSleep
+            sleep: player.practice.isSleep,
+            setupStart: startSetup.json,
+            setupEnd: SessionSetup.current(
+                kind: player.practice.kind, pathStage: player.practice.pathStage,
+                pathMinutes: player.practice.kind == .path ? pathMinutes : nil,
+                lyingDown: options.lyingDown, placement: options.placement.rawValue).json,
+            tapsCounted: true,
+            phoneTaps: player.phoneTaps,
+            stayAwakeSent: stayAwakeSent,
+            stayAwakeReached: stayAwakeReached
         ))
     }
 

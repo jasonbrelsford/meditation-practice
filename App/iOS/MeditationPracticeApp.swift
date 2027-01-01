@@ -45,6 +45,16 @@ final class SessionRecord {
     var batteryEnd: Double?
     /// A sleep sit: kept in the history, but left out of Your patterns and the resting heart rate.
     var sleep: Bool = false
+    /// The settings the session started with and ended with, as SessionSetup JSON ("" for sessions
+    /// saved before settings were kept).
+    var setupStart: String = ""
+    var setupEnd: String = ""
+    /// Taps in the session: the phone's own (at each point and the end), and stay-awake taps sent
+    /// to the Watch and how many the Watch said it played. Counted only since `tapsCounted`.
+    var tapsCounted: Bool = false
+    var phoneTaps: Int = 0
+    var stayAwakeSent: Int = 0
+    var stayAwakeReached: Int = 0
 
     /// What pattern-finding uses from this sit.
     var features: SitFeatures {
@@ -81,9 +91,21 @@ final class SessionRecord {
         setSeconds: Double = 0,
         batteryStart: Double? = nil,
         batteryEnd: Double? = nil,
-        sleep: Bool = false
+        sleep: Bool = false,
+        setupStart: String = "",
+        setupEnd: String = "",
+        tapsCounted: Bool = false,
+        phoneTaps: Int = 0,
+        stayAwakeSent: Int = 0,
+        stayAwakeReached: Int = 0
     ) {
         self.sleep = sleep
+        self.setupStart = setupStart
+        self.setupEnd = setupEnd
+        self.tapsCounted = tapsCounted
+        self.phoneTaps = phoneTaps
+        self.stayAwakeSent = stayAwakeSent
+        self.stayAwakeReached = stayAwakeReached
         self.batteryStart = batteryStart
         self.batteryEnd = batteryEnd
         self.date = date

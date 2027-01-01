@@ -35,6 +35,12 @@ struct PracticeSetupView: View {
     }
 
     @State private var pathMinutes: Int?
+
+    init(kind: Practice.Kind, stage: PathStage = .setDown, pathMinutes: Int? = nil) {
+        self.kind = kind
+        self.stage = stage
+        _pathMinutes = State(initialValue: pathMinutes)
+    }
     private var isSitKind: Bool { kind == .openSit || kind == .path || kind == .sleep }
     /// How long the sound takes to ease toward sleep, learned from recent nights on this phone (nil
     /// until there are two nights to go by).
