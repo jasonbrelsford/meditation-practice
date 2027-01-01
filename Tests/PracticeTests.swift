@@ -755,6 +755,26 @@ final class PracticeTests: XCTestCase {
         XCTAssertEqual(VoicePlayer.resolve("draco"), "draco")
     }
 
+    // MARK: - Settings during a session
+
+    func testANewSleepLengthKeepsTheSoundWhereItIs() {
+        for (t, ramp, newRamp) in [(600.0, 1500.0, 900.0), (900.0, 1500.0, 3600.0), (3000.0, 1500.0, 600.0)] {
+            let d = SleepLearner.depth(seconds: t, start: 60, ramp: ramp, settledAt: nil)
+            let start = SleepLearner.rampStart(keeping: d, at: t, ramp: newRamp)
+            XCTAssertEqual(SleepLearner.depth(seconds: t, start: start, ramp: newRamp, settledAt: nil), d, accuracy: 1e-9)
+        }
+    }
+
+    func testTheBuilderMakesWhatSetupMakes() {
+        let open = PracticeBuilder(kind: .openSit, sitMinutes: 45, guidance: .light).practice
+        XCTAssertEqual(open.totalSeconds, 45 * 60, accuracy: 0.01)
+        XCTAssertEqual(open.endClips, ["close_sink"])
+        let sleep = PracticeBuilder(kind: .sleep, sleepOpening: 15, sleepLength: 90).practice
+        XCTAssertEqual(sleep.totalSeconds, 105 * 60, accuracy: 0.01)
+        let rounds = PracticeBuilder(kind: .smallCirculation, rounds: 3).practice
+        XCTAssertLessThan(rounds.totalSeconds, PracticeBuilder(kind: .smallCirculation, rounds: 9).practice.totalSeconds)
+    }
+
     func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {
         for g in Guidance.allCases {
             XCTAssertFalse(g.note(bells: false).lowercased().contains("a bell"), "\(g)")

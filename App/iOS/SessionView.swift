@@ -179,20 +179,18 @@ struct SessionView: View {
             Button {
                 showSounds = true
             } label: {
-                Image(systemName: "speaker.wave.2")
+                Image(systemName: "slider.horizontal.3")
                     .font(.headline)
                     .foregroundStyle(.secondary)
                     .padding(10)
             }
-            .accessibilityLabel("Background sound")
-            .sheet(isPresented: $showSounds) {
+            .accessibilityLabel("Settings")
+            .sheet(isPresented: $showSounds, onDismiss: { sleepTouchedAt = player.totalElapsed }) {
+                // Every setting of this practice; the session keeps running underneath.
                 NavigationStack {
-                    SoundSettingsView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showSounds = false }
-                            }
-                        }
+                    SessionSettingsView(player: player, options: options, coachOn: $coach.enabled) {
+                        showSounds = false
+                    }
                 }
                 .presentationDetents([.medium, .large])
             }
@@ -369,7 +367,7 @@ struct SessionView: View {
 
     /// Sleep dims the screen two minutes after the start, or 30 seconds after a tap.
     private var sleepDimmed: Bool {
-        player.hasStarted && !player.isFinished && !player.isPaused
+        player.hasStarted && !player.isFinished && !player.isPaused && !showSounds
             && player.totalElapsed > max(120, sleepTouchedAt + 30)
     }
 
