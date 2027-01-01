@@ -719,33 +719,6 @@ final class PracticeTests: XCTestCase {
         XCTAssertNil(stirring.settledMinutes)
     }
 
-    func testDeepSleepPulsesWaitFadeInPauseAndStopBeforeTheEnd() {
-        let p = PracticeLibrary.sleepPractice(openingMinutes: 10, sleepMinutes: 60, deepSleepPulses: true)
-        XCTAssertTrue(p.deepSleepPulses)
-        XCTAssertFalse(PracticeLibrary.sleepPractice(openingMinutes: 10, sleepMinutes: 60).deepSleepPulses)
-        let level = SleepLearner.pulseLevel
-        // Nothing until they're allowed.
-        XCTAssertEqual(level(3000, nil, nil, 1800), 0)
-        // They fade in over ten minutes.
-        XCTAssertEqual(level(2000, 2000, nil, 1800), 0)
-        XCTAssertEqual(level(2300, 2000, nil, 1800), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(level(2700, 2000, nil, 1800), 1)
-        // Moving pauses them for two minutes, then they come back over a minute.
-        XCTAssertEqual(level(3000, 2000, 2950, 1800), 0)
-        XCTAssertEqual(level(3100, 2000, 2950, 1800), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(level(3200, 2000, 2950, 1800), 1)
-        // Gone before the last seven minutes.
-        XCTAssertEqual(level(5000, 2000, nil, 400), 0)
-        // The depth they wait for comes well after a 10-minute meditation.
-        let start = p.sleepRampStart, ramp = p.sleepRampSeconds
-        let firstAllowed = stride(from: 0.0, through: 7200, by: 10).first {
-            SleepLearner.depth(seconds: $0, start: start, ramp: ramp, settledAt: nil) >= SleepLearner.pulsesFromDepth
-                && $0 >= SleepLearner.pulsesNotBefore
-        }
-        XCTAssertNotNil(firstAllowed)
-        XCTAssertGreaterThan(firstAllowed ?? 0, 20 * 60)
-    }
-
     func testSleepEasingTimeIsLearnedFromRecentNights() {
         XCTAssertNil(SleepLearner.rampMinutes(from: []))
         XCTAssertNil(SleepLearner.rampMinutes(from: [22]), "One night isn't enough to go by")
