@@ -27,7 +27,7 @@ struct SoundSettingsView: View {
                 Toggle(isOn: $bellsOn) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Bells")
-                        Text("The bell at the start and end of a sit, the bells every 15 minutes in Silent, the bells in the guided practices, and the distant bowls. Off, sits start and end quietly, with a soft tap on the phone at the end.")
+                        Text("The bell at the start and end of a sit, the bells every 15 minutes in Silent, the bells in the guided practices, and the distant bowls. Off, sits start and end quietly, with a soft tap on the phone at the end unless taps are off.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

@@ -142,6 +142,8 @@ enum Prefs {
     static let soundLayers = "soundLayers"
     /// Stay-awake taps on the Watch: off unless switched on, and never in Sleep.
     static let stayAwake = "stayAwakeTaps"
+    /// The phone's own soft taps, at each point and when the time is up: on unless switched off.
+    static let phoneTaps = "phoneTaps"
 }
 
 enum GuideVoice {

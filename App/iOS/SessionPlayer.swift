@@ -9,6 +9,8 @@ final class SessionPlayer {
     private(set) var practice: Practice
     var voiceOn: Bool
     var bellOn: Bool
+    /// The phone's soft taps at each point and when the time is up.
+    private(set) var tapsOn: Bool
 
     private(set) var stepIndex = 0
     private(set) var stepElapsed: Double = 0
@@ -50,8 +52,9 @@ final class SessionPlayer {
     private(set) var swellDepth: Double = 0.37
 
     init(practice: Practice, voiceOn: Bool, bellOn: Bool, guideVoice: String? = nil,
-         layers: Set<SoundLayer> = [], soundLevel: Double = 0.35, listens: Bool = false) {
+         layers: Set<SoundLayer> = [], soundLevel: Double = 0.35, listens: Bool = false, tapsOn: Bool = true) {
         self.listens = listens
+        self.tapsOn = tapsOn && !practice.isSleep
         self.practice = practice
         self.voiceOn = voiceOn
         self.bellOn = bellOn
@@ -103,6 +106,12 @@ final class SessionPlayer {
         bellOn = on && !practice.isSleep
         soundscape.setBellsOff(!bellOn)
         if !bellOn { bell.stop() }
+    }
+
+    /// The taps switch, from setup or the settings during a session; takes effect at the next tap.
+    /// Sleep never taps.
+    func setTapsOn(_ on: Bool) {
+        tapsOn = on && !practice.isSleep
     }
 
     /// How long the sound takes to fade away at the end of a sleep sit.
@@ -224,6 +233,8 @@ final class SessionPlayer {
 
     func togglePause() {
         isPaused.toggle()
+        // While paused the screen may turn off as usual; it stays on again once you resume.
+        UIApplication.shared.isIdleTimerDisabled = !isPaused && !practice.isSleep
         if isPaused {
             voice.pause()
         } else {
@@ -338,9 +349,9 @@ final class SessionPlayer {
         soundscape.holdBowls(seconds: 25)
         stepElapsed = step.seconds
         isOvertime = true
-        // The end bell, unless bells are off; then a soft tap says the time is up.
+        // The end bell, unless bells are off, and a soft tap, unless taps are off.
         if bellOn { bell.ring() }
-        haptics.impactOccurred(intensity: bellOn ? 0.7 : 0.5)
+        if tapsOn { haptics.impactOccurred(intensity: bellOn ? 0.7 : 0.5) }
         if voiceOn, !practice.endClips.isEmpty {
             voice.play(practice.endClips, after: 2.5)
         }
@@ -360,7 +371,7 @@ final class SessionPlayer {
             soundscape.holdBowls(seconds: 20)
             bell.ring()
         }
-        if step.focus != nil, !practice.isSleep {
+        if tapsOn, step.focus != nil, !practice.isSleep {
             haptics.impactOccurred(intensity: 0.5)
         }
         guard voiceOn, !step.clips.isEmpty, !practice.isSleep || sleepVoiceAllowed else {

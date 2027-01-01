@@ -857,6 +857,58 @@ final class PracticeTests: XCTestCase {
         XCTAssertEqual(paused.clock(after: 10).seconds, 30, accuracy: 0.001)
     }
 
+    // MARK: - The Watch stops when nothing needs it
+
+    func testTheWatchStopsAfterAFiveMinutePauseNotBefore() {
+        XCTAssertFalse(WatchIdleRule.shouldStop(now: 1299, startedAt: 0, lastPhoneStatus: 1298, pausedSince: 1000))
+        XCTAssertTrue(WatchIdleRule.shouldStop(now: 1300, startedAt: 0, lastPhoneStatus: 1298, pausedSince: 1000))
+    }
+
+    func testAnHourLongSessionKeepsTheWatchGoingWhileThePhoneKeepsTalking() {
+        for minute in 0..<60 {
+            let now = Double(minute * 60)
+            XCTAssertFalse(WatchIdleRule.shouldStop(now: now, startedAt: 0, lastPhoneStatus: now - 5, pausedSince: nil))
+        }
+    }
+
+    func testTheWatchStopsWhenThePhoneGoesQuiet() {
+        XCTAssertFalse(WatchIdleRule.shouldStop(now: 700, startedAt: 0, lastPhoneStatus: 600, pausedSince: nil))
+        XCTAssertTrue(WatchIdleRule.shouldStop(now: 780, startedAt: 0, lastPhoneStatus: 600, pausedSince: nil))
+    }
+
+    func testAWatchStartedAloneStopsAfterFifteenMinutes() {
+        XCTAssertFalse(WatchIdleRule.shouldStop(now: 899, startedAt: 0, lastPhoneStatus: nil, pausedSince: nil))
+        XCTAssertTrue(WatchIdleRule.shouldStop(now: 900, startedAt: 0, lastPhoneStatus: nil, pausedSince: nil))
+        // Word from an old session before this one started doesn't stop it early.
+        XCTAssertFalse(WatchIdleRule.shouldStop(now: 5000, startedAt: 4900, lastPhoneStatus: 1000, pausedSince: nil))
+    }
+
+    func testMovingToResumeIsntASlump() {
+        var detector = SlumpDetector()
+        var t = 0.0
+        while t < 40 {
+            _ = detector.add(gravity: (0, 0, -1), acceleration: 0.002, still: 1, screenInUse: false, at: t)
+            t += 0.05
+        }
+        // Paused for ten minutes with no samples, then the wrist turns as the person resumes.
+        detector.restart()
+        t = 640
+        var found = false
+        while t < 650 {
+            let f = min(1, max(0, t - 641))
+            let g = (0.0, -sin(f * .pi / 2), -cos(f * .pi / 2))
+            if detector.add(gravity: g, acceleration: t >= 641 && t < 642 ? 0.1 : 0.002, still: 1,
+                            screenInUse: false, at: t) { found = true }
+            t += 0.05
+        }
+        XCTAssertFalse(found)
+    }
+
+    func testSilentNoteSaysWhenNothingMarksTheEnd() {
+        XCTAssertTrue(Guidance.silent.note(bells: false, taps: true).contains("tap"))
+        XCTAssertTrue(Guidance.silent.note(bells: false, taps: false).contains("nothing marks the end"))
+    }
+
     func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {
         for g in Guidance.allCases {
             XCTAssertFalse(g.note(bells: false).lowercased().contains("a bell"), "\(g)")

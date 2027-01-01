@@ -23,6 +23,8 @@ final class WristSensor: NSObject {
     private(set) var phoneUpdatedAt: Date?
     /// Shown when the phone couldn't be reached for a control.
     private(set) var phoneMessage: String?
+    /// The phone's session is paused, so heart rate and motion are paused too.
+    private(set) var isPaused = false
 
     @ObservationIgnored private let store = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
@@ -32,6 +34,12 @@ final class WristSensor: NSObject {
     @ObservationIgnored private var breath = BellyBreathTracker()
     @ObservationIgnored private var sendTimer: Timer?
     @ObservationIgnored private var slumps = SlumpDetector()
+    @ObservationIgnored private var startedAt: Date?
+    @ObservationIgnored private var pausedSince: Date?
+    @ObservationIgnored private var lastPhoneStatus: Date?
+    @ObservationIgnored private var idleTimer: Timer?
+    /// The firmest tap's second buzz, waiting to play, so switching taps off can call it off.
+    @ObservationIgnored private var pendingBuzz: DispatchWorkItem?
 
     override init() {
         super.init()
@@ -71,8 +79,55 @@ final class WristSensor: NSObject {
         motion.stopDeviceMotionUpdates()
         sendTimer?.invalidate()
         sendTimer = nil
+        idleTimer?.invalidate()
+        idleTimer = nil
         isRunning = false
+        isPaused = false
+        pausedSince = nil
+        startedAt = nil
         send()
+    }
+
+    /// The phone's session paused: pause the workout (no heart rate collected), stop motion and
+    /// sending. A long pause ends the Watch's session altogether; the phone starts it again on resume.
+    private func pauseMeasuring() {
+        guard isRunning, !isPaused else { return }
+        isPaused = true
+        pausedSince = .now
+        session?.pause()
+        motion.stopDeviceMotionUpdates()
+        sendTimer?.invalidate()
+        sendTimer = nil
+        send()
+    }
+
+    private func resumeMeasuring() {
+        guard isRunning, isPaused else { return }
+        isPaused = false
+        pausedSince = nil
+        session?.resume()
+        slumps.restart()
+        startMotion()
+        startSending()
+    }
+
+    private func startSending() {
+        sendTimer?.invalidate()
+        sendTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.send() }
+        }
+    }
+
+    /// Stop by itself when nothing needs the readings: a long pause, the phone gone quiet mid-session,
+    /// or no session ever starting on the phone.
+    private func checkIdle() {
+        guard isRunning, let startedAt else { return }
+        let now = Date.now.timeIntervalSinceReferenceDate
+        if WatchIdleRule.shouldStop(now: now, startedAt: startedAt.timeIntervalSinceReferenceDate,
+                                    lastPhoneStatus: lastPhoneStatus?.timeIntervalSinceReferenceDate,
+                                    pausedSince: pausedSince?.timeIntervalSinceReferenceDate) {
+            stop()
+        }
     }
 
     private func beginSession() {
@@ -91,13 +146,20 @@ final class WristSensor: NSObject {
             session.startActivity(with: start)
             builder.beginCollection(withStart: start) { _, _ in }
             isRunning = true
+            isPaused = false
+            pausedSince = nil
+            startedAt = start
             errorMessage = nil
             startMotion()
             breath = BellyBreathTracker()
             slumps = SlumpDetector()
-            sendTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.send() }
+            startSending()
+            idleTimer?.invalidate()
+            idleTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.checkIdle() }
             }
+            // Started while the phone's session is paused: wait, measuring nothing.
+            if phone?.isPaused == true { pauseMeasuring() }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -160,7 +222,10 @@ final class WristSensor: NSObject {
     fileprivate func receive(status: SessionStatus) {
         phone = status
         phoneUpdatedAt = .now
+        lastPhoneStatus = .now
         phoneMessage = nil
+        if !status.stayAwake || status.isPaused { cancelTaps() }
+        if status.isPaused { pauseMeasuring() } else { resumeMeasuring() }
     }
 
     fileprivate func phoneEnded() {
@@ -176,11 +241,20 @@ final class WristSensor: NSObject {
         case 2: device.play(.directionUp)
         default:
             device.play(.notification)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { device.play(.notification) }
+            pendingBuzz?.cancel()
+            let buzz = DispatchWorkItem { device.play(.notification) }
+            pendingBuzz = buzz
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: buzz)
         }
     }
 
+    fileprivate func cancelTaps() {
+        pendingBuzz?.cancel()
+        pendingBuzz = nil
+    }
+
     fileprivate func update(heartRate bpm: Double) {
+        guard !isPaused else { return }
         heartRate = bpm
     }
 
@@ -245,7 +319,8 @@ extension WristSensor: WCSessionDelegate {
         }
         switch message[WatchKeys.command] as? String {
         case "stop": Task { @MainActor in self.stopIfRunning() }
-        case "ended": Task { @MainActor in self.phoneEnded() }
+        case "ended": Task { @MainActor in self.phoneEnded(); self.cancelTaps() }
+        case "tapCancel": Task { @MainActor in self.cancelTaps() }
         case "tap":
             let level = message[WatchKeys.tapLevel] as? Int ?? 1
             Task { @MainActor in self.tap(level: level) }
