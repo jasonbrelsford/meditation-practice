@@ -2,6 +2,7 @@ import CoreMotion
 import HealthKit
 import Observation
 import WatchConnectivity
+import WatchKit
 
 /// Runs a Mind and Body session on the Watch for live heart rate, measures wrist stillness,
 /// and sends both to the iPhone every few seconds.
@@ -17,6 +18,11 @@ final class WristSensor: NSObject {
     private(set) var errorMessage: String?
     /// Breathing estimated from the wrist's tiny tilts, when the hand rests on the belly or lap.
     private(set) var breathsPerMinute: Double?
+    /// The session running on the iPhone, as the phone last described it, and when that arrived.
+    private(set) var phone: SessionStatus?
+    private(set) var phoneUpdatedAt: Date?
+    /// Shown when the phone couldn't be reached for a control.
+    private(set) var phoneMessage: String?
 
     @ObservationIgnored private let store = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
@@ -25,6 +31,7 @@ final class WristSensor: NSObject {
     @ObservationIgnored private var meter = StillnessMeter()
     @ObservationIgnored private var breath = BellyBreathTracker()
     @ObservationIgnored private var sendTimer: Timer?
+    @ObservationIgnored private var slumps = SlumpDetector()
 
     override init() {
         super.init()
@@ -87,6 +94,7 @@ final class WristSensor: NSObject {
             errorMessage = nil
             startMotion()
             breath = BellyBreathTracker()
+            slumps = SlumpDetector()
             sendTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.send() }
             }
@@ -109,6 +117,10 @@ final class WristSensor: NSObject {
                 let g = data.gravity
                 self.breath.add(gravity: (g.x, g.y, g.z), acceleration: magnitude, at: data.timestamp)
                 self.breathsPerMinute = self.breath.breathsPerMinute(now: data.timestamp)
+                // A wrist raised to look at the screen isn't a slump.
+                let screenInUse = WKApplication.shared().applicationState == .active
+                _ = self.slumps.add(gravity: (g.x, g.y, g.z), acceleration: magnitude, still: self.stillness,
+                                    screenInUse: screenInUse, at: data.timestamp)
             }
         }
     }
@@ -121,7 +133,51 @@ final class WristSensor: NSObject {
         if let breathsPerMinute { message[WatchKeys.breathRate] = breathsPerMinute }
         message[WatchKeys.breaths] = breath.totalBreaths
         message[WatchKeys.breathMoves] = breath.moves
+        message[WatchKeys.slumps] = slumps.count
         WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: nil)
+    }
+
+    /// Ask the phone to change something in its session. Only sent while the phone can be reached
+    /// right now, so a pause or an end never arrives late.
+    func send(_ command: WatchCommand) {
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            phoneMessage = "Can't reach your iPhone right now."
+            return
+        }
+        phoneMessage = nil
+        WCSession.default.sendMessage([WatchKeys.command: command.rawValue], replyHandler: nil) { [weak self] _ in
+            Task { @MainActor in self?.phoneMessage = "Can't reach your iPhone right now." }
+        }
+    }
+
+    /// The session on the phone, if it has been heard from in the last minute.
+    func livePhone(at now: Date) -> (status: SessionStatus, age: Double)? {
+        guard let phone, let at = phoneUpdatedAt else { return nil }
+        let age = now.timeIntervalSince(at)
+        return age < 60 ? (phone, age) : nil
+    }
+
+    fileprivate func receive(status: SessionStatus) {
+        phone = status
+        phoneUpdatedAt = .now
+        phoneMessage = nil
+    }
+
+    fileprivate func phoneEnded() {
+        phone = nil
+        phoneUpdatedAt = nil
+    }
+
+    /// A stay-awake tap: soft first, firmer if the phone asks again.
+    fileprivate func tap(level: Int) {
+        let device = WKInterfaceDevice.current()
+        switch level {
+        case ...1: device.play(.click)
+        case 2: device.play(.directionUp)
+        default:
+            device.play(.notification)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { device.play(.notification) }
+        }
     }
 
     fileprivate func update(heartRate bpm: Double) {
@@ -169,12 +225,31 @@ extension WristSensor: HKLiveWorkoutBuilderDelegate {
 extension WristSensor: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
 
-    // The phone asks the Watch to end its session (a sleep sit ending by itself). No sound, no tap.
+    // From the phone: its session's status, a stay-awake tap, the session ending, or a request
+    // to end the Watch's session (a sit ending, or a sleep sit ending by itself with no sound or tap).
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        if message[WatchKeys.command] as? String == "stop" { Task { @MainActor in self.stopIfRunning() } }
+        handle(message)
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         if userInfo[WatchKeys.command] as? String == "stop" { Task { @MainActor in self.stopIfRunning() } }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        handle(applicationContext)
+    }
+
+    private nonisolated func handle(_ message: [String: Any]) {
+        if let d = message[WatchKeys.status] as? [String: Any], let status = SessionStatus(d) {
+            Task { @MainActor in self.receive(status: status) }
+        }
+        switch message[WatchKeys.command] as? String {
+        case "stop": Task { @MainActor in self.stopIfRunning() }
+        case "ended": Task { @MainActor in self.phoneEnded() }
+        case "tap":
+            let level = message[WatchKeys.tapLevel] as? Int ?? 1
+            Task { @MainActor in self.tap(level: level) }
+        default: break
+        }
     }
 }
