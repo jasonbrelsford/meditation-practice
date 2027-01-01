@@ -52,8 +52,6 @@ struct Practice: Identifiable, Hashable {
     /// meditation ends and sleep begins: the sound just keeps easing, too slowly to notice.
     var sleepRampStart: Double = 60
     var sleepRampSeconds: Double = 1500
-    /// In the sleep practice, soft slow pulses once the sound has eased down, made to encourage deep sleep.
-    var deepSleepPulses = false
     /// The stage of the Deepening path, or 0 for other practices.
     var pathStage = 0
     /// Sits that show a clock instead of the points diagram.

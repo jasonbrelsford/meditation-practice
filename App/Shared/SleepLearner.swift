@@ -80,30 +80,6 @@ struct SleepLearner {
         return all.map { String(format: "%.1f", $0) }.joined(separator: ",")
     }
 
-    // MARK: - Deep sleep pulses
-
-    /// The pulses wait until the sound has eased almost all the way down and you're at least 20 minutes in.
-    static let pulsesFromDepth = 0.95
-    static let pulsesNotBefore: Double = 1200
-    /// They fade in over ten minutes, pause for two minutes after you move, and are gone before the last
-    /// few minutes, so the end fades out with nothing in it.
-    static let pulsesFadeIn: Double = 600
-    static let pulsesPauseAfterStir: Double = 120
-    static let pulsesStopBeforeEnd: Double = 420
-
-    /// How loud the deep sleep pulses should be, 0 to 1. `eligibleSince` is when the depth and time
-    /// first allowed them, `lastStir` when you last moved, `remaining` the seconds left.
-    static func pulseLevel(seconds t: Double, eligibleSince: Double?, lastStir: Double?, remaining: Double) -> Double {
-        guard let since = eligibleSince, t >= since, remaining > pulsesStopBeforeEnd else { return 0 }
-        var level = min(1, (t - since) / pulsesFadeIn)
-        if let stir = lastStir, t >= stir {
-            let quiet = t - stir - pulsesPauseAfterStir
-            guard quiet > 0 else { return 0 }
-            level = min(level, quiet / 60)
-        }
-        return level
-    }
-
     /// How deep into the sleep sound to be (0 is the usual sound, 1 the full sleep sound), `t` seconds
     /// from the start. It eases in from `start` over `ramp` seconds, flat at both ends so no moment stands
     /// out, and once you've settled it finishes over the next five minutes, without ever jumping.

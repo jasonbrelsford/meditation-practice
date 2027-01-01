@@ -290,7 +290,7 @@ enum PracticeLibrary {
     /// `rampMinutes` is how long the easing takes, from just after the first paced breaths.
     /// Left out, it's the meditation's length plus 15 minutes.
     static func sleepPractice(openingMinutes: Int, sleepMinutes: Int, lyingDown: Bool = true,
-                              rampMinutes: Double? = nil, deepSleepPulses: Bool = false) -> Practice {
+                              rampMinutes: Double? = nil) -> Practice {
         let opening = Double(min(max(openingMinutes, sleepOpeningRange.lowerBound), sleepOpeningRange.upperBound)) * 60
         let sleep = Double(min(max(sleepMinutes, sleepRange.lowerBound), sleepRange.upperBound)) * 60
         let total = opening + sleep
@@ -319,7 +319,6 @@ enum PracticeLibrary {
         practice.sleepRampStart = 60
         let ramp = rampMinutes ?? (opening / 60 + 15)
         practice.sleepRampSeconds = min(max(ramp, 10), 60) * 60
-        practice.deepSleepPulses = deepSleepPulses
         return practice
     }
 
