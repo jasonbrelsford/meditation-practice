@@ -12,6 +12,8 @@ struct MeditationPracticeApp: App {
                 .onAppear { watch.activate() }
                 // Check Orbit Plus with the App Store at launch, so a lapsed or refunded plan is noticed.
                 .task { await OrbitStore.shared.load() }
+                // Only if sharing is on: sends what's waiting, or finishes a delete.
+                .task { await OrbitSharing.learnings.launch() }
         }
         .modelContainer(for: SessionRecord.self)
     }

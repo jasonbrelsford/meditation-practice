@@ -130,6 +130,9 @@ struct SessionView: View {
                 listener.start()
             }
             player.start()
+            // Does nothing unless this person turned sharing on.
+            OrbitSharing.learnings.begin(OrbitSharing.activity(player.practice), setMinutes: player.practice.minutes,
+                                         options: sharedSettings)
             watch.requestWatchStart()
             watch.onCommand = { handleWatch($0) }
             sendWatchStatus()
@@ -145,6 +148,8 @@ struct SessionView: View {
             player.stop()
             body_.stop()
             head.stop()
+            // Closed without a rating; does nothing if the summary already went.
+            OrbitSharing.learnings.close()
         }
         .onReceive(coachClock) { _ in
             followBody()
@@ -187,6 +192,7 @@ struct SessionView: View {
         .onChange(of: player.isFinished) { _, finished in
             guard finished else { return }
             watch.sendSessionEnded()
+            noteEnd(player.overtime >= 60 ? .keptGoing : .finished)
             if player.practice.isSleep { endSleep() }
             showSummary = true
         }
@@ -202,7 +208,10 @@ struct SessionView: View {
                 endHeartRate: watch.isLive ? watch.heartRate : nil,
                 alreadySaved: player.practice.isSleep && saved,
                 battery: batteryStart.flatMap { start in Self.battery().map { (start: start, end: $0) } },
-                onSave: { note, rating in save(note: note, rating: rating) },
+                onSave: { note, rating in
+                    save(note: note, rating: rating)
+                    OrbitSharing.learnings.close(rating: rating)
+                },
                 onClose: { dismiss() }
             )
             .interactiveDismissDisabled()
@@ -498,8 +507,21 @@ struct SessionView: View {
         player.stop()
     }
 
+    /// The settings a shared summary holds, as they are now.
+    private var sharedSettings: [String: AppLearnings.Option] {
+        OrbitSharing.settings(practice: player.practice, options: options, bellsOn: bellsOn, watchOn: watch.isLive,
+                              sounds: player.layersPlayed)
+    }
+
+    /// For people who share: how the session ended. The summary goes once the last screen closes.
+    private func noteEnd(_ result: AppLearnings.Outcome) {
+        OrbitSharing.learnings.ended(result, minutes: Int((player.totalElapsed + player.overtime) / 60),
+                                     stoppedAt: player.step.phase.rawValue, options: sharedSettings)
+    }
+
     private func endEarly() {
         watch.sendSessionEnded()
+        noteEnd(player.isOvertime ? .keptGoing : .stopped)
         player.stop()
         if player.totalElapsed + player.overtime > 60 {
             showSummary = true
@@ -667,7 +689,8 @@ struct SummaryView: View {
                 } header: {
                     Text("How settled did it feel?")
                 } footer: {
-                    Text("1 is restless, 5 is very settled. After five rated sits, Your patterns compares what went with your better sits. It all stays on this phone.")
+                    Text("1 is restless, 5 is very settled. After five rated sits, Your patterns compares what went with your better sits. "
+                         + (OrbitSharing.learnings.isSharing ? SharingText.ratingShared : "It all stays on this phone."))
                 }
                 }
             }

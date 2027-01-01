@@ -7,6 +7,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             List {
+                SharingOffer(sessions: records.count)
                 Section {
                     NavigationLink {
                         PracticeSetupView(kind: .smallCirculation)
@@ -107,6 +108,13 @@ struct HomeView: View {
                         PlusView()
                     } label: {
                         LabeledContent("Orbit Plus", value: OrbitStore.shared.isPlus ? "On" : "")
+                    }
+                    if OrbitSharing.isOpen {
+                        NavigationLink {
+                            SharingView()
+                        } label: {
+                            LabeledContent("Help improve Orbit", value: OrbitSharing.learnings.isSharing ? "Sharing" : "Off")
+                        }
                     }
                     NavigationLink("About this practice and safety") { AboutView() }
                 }

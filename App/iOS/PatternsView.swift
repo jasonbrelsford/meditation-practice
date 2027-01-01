@@ -44,7 +44,7 @@ struct PatternsView: View {
                 } header: {
                     Text("What went with your better sits")
                 } footer: {
-                    Text("These compare your own ratings. With only a few sits they can be chance, and they show what went together, not what caused what. They get steadier the more you rate. Nothing leaves this phone.")
+                    Text("These compare your own ratings. With only a few sits they can be chance, and they show what went together, not what caused what. They get steadier the more you rate. They're worked out on this phone.")
                 }
             }
         }

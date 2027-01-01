@@ -11,6 +11,7 @@ Working name **Orbit**: an iPhone app (with an Apple Watch companion) that guide
 - **Follow your own recording:** import a guided track you own, tap as each point is called once, and from then on the ball follows the recording by itself. The audio stays on the phone.
 - **Noticing:** iPhone motion for stillness, breath counting with the phone on the belly, AirPods for head drift, and Apple Watch heart rate. Gentle coaching lines, at most one every 90 seconds, only about the body.
 - **During a session:** a settings button shows every setting of the practice, and the Apple Watch shows time left, pause, length, sound level and End, which ends the session on both. Optional stay-awake taps (off by default, never in Sleep) tap the wrist when the head drops suddenly with AirPods in, or the wrist slumps after a long still spell.
+- **Help improve Orbit (switched off):** an opt-in switch to share short, anonymous session summaries. Nothing is shown, kept or sent until `OrbitSharing.isOpen` is turned on, which waits for Jason to approve the wording and the new privacy policy.
 - **History:** sessions saved on the device, with streak, minutes, stillness, breathing and heart rate.
 
 The bell is synthesized. The guide's voice plays recorded clips from `App/iOS/Voice/`; until those are added, the phone's best installed voice reads the same lines. See `tools/voice/README.md`.
