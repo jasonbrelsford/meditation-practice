@@ -80,6 +80,14 @@ struct SleepLearner {
         return all.map { String(format: "%.1f", $0) }.joined(separator: ",")
     }
 
+    /// Where the easing has to start, with a new length `ramp`, so that at `t` it's exactly as deep as
+    /// `depth` already is: changing the lengths during Sleep then never makes the sound jump.
+    static func rampStart(keeping depth: Double, at t: Double, ramp: Double) -> Double {
+        let d = min(1, max(0, depth))
+        let x = acos(1 - 2 * d) / .pi
+        return t - x * max(ramp, 60)
+    }
+
     /// How deep into the sleep sound to be (0 is the usual sound, 1 the full sleep sound), `t` seconds
     /// from the start. It eases in from `start` over `ramp` seconds, flat at both ends so no moment stands
     /// out, and once you've settled it finishes over the next five minutes, without ever jumping.

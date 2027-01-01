@@ -26,20 +26,10 @@ struct PracticeSetupView: View {
     @State private var running: Practice?
 
     private var practice: Practice {
-        switch kind {
-        case .smallCirculation:
-            return PracticeLibrary.smallCirculation(rounds: rounds, pace: pace, naming: naming)
-        case .standingRoot:
-            return PracticeLibrary.standingRoot(minutes: standMinutes, naming: naming)
-        case .openSit:
-            return PracticeLibrary.openSit(minutes: sitMinutes, guidance: guidance, lyingDown: lyingDown)
-        case .path:
-            return PracticeLibrary.pathStage(stage, minutes: pathMinutes ?? stage.defaultMinutes,
-                                             guidance: guidance, lyingDown: lyingDown)
-        case .sleep:
-            return PracticeLibrary.sleepPractice(openingMinutes: sleepOpening, sleepMinutes: sleepLength,
-                                                 lyingDown: lyingDown, rampMinutes: learnedRamp)
-        }
+        PracticeBuilder(kind: kind, stage: stage, rounds: rounds, pace: pace, naming: naming,
+                        standMinutes: standMinutes, sitMinutes: sitMinutes, pathMinutes: pathMinutes,
+                        guidance: guidance, lyingDown: lyingDown, sleepOpening: sleepOpening,
+                        sleepLength: sleepLength, sleepSettles: sleepSettles).practice
     }
 
     @State private var pathMinutes: Int?

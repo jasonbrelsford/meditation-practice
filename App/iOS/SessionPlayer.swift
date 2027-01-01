@@ -6,7 +6,7 @@ import UIKit
 @MainActor
 @Observable
 final class SessionPlayer {
-    let practice: Practice
+    private(set) var practice: Practice
     var voiceOn: Bool
     var bellOn: Bool
 
@@ -62,6 +62,40 @@ final class SessionPlayer {
         // Sleep has no bells. Its guide voice is a switch on the setup screen, off unless turned on.
         if practice.isSleep { self.bellOn = false }
         soundscape.setBellsOff(!self.bellOn)
+    }
+
+    /// Swap in the practice rebuilt from changed settings, without stopping: the clock, sound and
+    /// sensors carry on, and the session picks up at the same moment in the new one. Nothing is
+    /// announced again. Returns why it can't, or nil once it's done.
+    func replacePractice(_ new: Practice) -> String? {
+        guard !isFinished else { return "The session has ended." }
+        guard !isOvertime else {
+            return "You're already past your set time, so there's no length left to change. Keep going as long as you like."
+        }
+        let t = totalElapsed
+        guard new.totalSeconds >= t + 60 else {
+            return "That's shorter than the time you've already spent, so it can't be set now."
+        }
+        var start: Double = 0
+        var index = new.steps.count - 1
+        for (i, step) in new.steps.enumerated() {
+            if t < start + step.seconds { index = i; break }
+            start += step.seconds
+        }
+        var updated = new
+        if practice.isSleep, new.isSleep {
+            // Keep the sound exactly as deep as it is now, so a new length changes only what's ahead.
+            updated.sleepRampStart = SleepLearner.rampStart(keeping: sleepDepth, at: t, ramp: new.sleepRampSeconds)
+        }
+        practice = updated
+        stepIndex = index
+        stepElapsed = max(0, t - start)
+        return nil
+    }
+
+    /// Change the guide's voice; the next line is spoken in it.
+    func setGuideVoice(_ saved: String) {
+        voice.voice = VoicePlayer.resolve(saved)
     }
 
     /// The bells switch, from settings or the speaker button during a sit. In a sleep sit they stay off.
@@ -344,7 +378,7 @@ final class SessionPlayer {
 @MainActor
 final class VoicePlayer: NSObject {
     /// The recorded voice to use, by id. Nil means the phone's own voice.
-    let voice: String?
+    var voice: String?
 
     /// Pause between two clips of the same step.
     static let gap: TimeInterval = 0.35
