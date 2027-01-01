@@ -23,6 +23,7 @@ struct PracticeSetupView: View {
     @AppStorage(Prefs.sleepSettles) private var sleepSettles = ""
     @AppStorage(Prefs.sleepVoice) private var sleepVoice = false
     @AppStorage(Prefs.stayAwake) private var stayAwake = false
+    @AppStorage(Prefs.phoneTaps) private var tapsOn = true
 
     @State private var running: Practice?
 
@@ -97,7 +98,7 @@ struct PracticeSetupView: View {
                     Picker("Guidance", selection: $guidance) {
                         ForEach(Guidance.allCases) { Text($0.label).tag($0) }
                     }
-                    Text(guidance.note(bells: bellOn)).font(.footnote).foregroundStyle(.secondary)
+                    Text(guidance.note(bells: bellOn, taps: tapsOn)).font(.footnote).foregroundStyle(.secondary)
                     }
                     if guidance != .silent && !sleeping {
                         NavigationLink {
@@ -129,6 +130,11 @@ struct PracticeSetupView: View {
                 }
                 if !sleeping {
                     Toggle("Bells", isOn: $bellOn)
+                    Toggle("Taps on the phone", isOn: $tapsOn)
+                    if !tapsOn && !rings && !speaks {
+                        Text("With bells, voice and taps all off, nothing marks the end. The clock on screen shows the time left.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -187,7 +193,8 @@ struct PracticeSetupView: View {
                     guidance: isSitKind && !sleeping ? guidance : nil,
                     guideVoice: guideVoice,
                     layers: Plus.allowedLayers(Set(saved: soundLayers)),
-                    soundLevel: soundLevel
+                    soundLevel: soundLevel,
+                    tapsOn: tapsOn && !sleeping
                 )
             )
         }
@@ -220,4 +227,5 @@ struct SessionOptions {
     var guideVoice: String = ""
     var layers: Set<SoundLayer> = []
     var soundLevel: Double = 0.35
+    var tapsOn = true
 }

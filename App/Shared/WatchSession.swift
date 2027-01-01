@@ -139,6 +139,15 @@ struct SlumpDetector {
         return false
     }
 
+    /// After a gap in the samples (measuring paused), start judging afresh, so moving to resume
+    /// isn't taken for a slump after a "still" spell that was really no readings at all.
+    mutating func restart() {
+        history.removeAll()
+        restlessTimes.removeAll()
+        pending = nil
+        firstSample = nil
+    }
+
     static func angle(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
         let dot = a.0 * b.0 + a.1 * b.1 + a.2 * b.2
         let la = (a.0 * a.0 + a.1 * a.1 + a.2 * a.2).squareRoot()
@@ -222,5 +231,27 @@ struct StayAwakeTapper {
         let settled = head.filter { t - $0.t >= 3 && t - $0.t <= 33 }
         guard settled.count >= 20, let oldest = settled.first, t - oldest.t >= 25 else { return false }
         return settled.allSatisfy { $0.d <= 12 }
+    }
+}
+
+/// When the Watch should stop measuring by itself, so heart rate and motion don't run for nothing.
+/// A session that keeps playing on the phone, locked or in Sleep, keeps the Watch going: the phone
+/// sends its status every few seconds the whole time.
+enum WatchIdleRule {
+    /// A pause this long ends the Watch's session; the phone starts it again when you resume.
+    static let endPausedAfter: Double = 300
+    /// No word from the phone for this long during a session: it was closed, crashed or went out of reach.
+    static let phoneQuietAfter: Double = 180
+    /// Started on the Watch and no session began on the phone (a breathing test is well under this).
+    static let aloneAfter: Double = 900
+
+    /// Times are seconds on one clock. `lastPhoneStatus` is when the phone last described a running
+    /// session; one from well before this Watch session started doesn't count.
+    static func shouldStop(now: Double, startedAt: Double, lastPhoneStatus: Double?, pausedSince: Double?) -> Bool {
+        if let pausedSince, now - pausedSince >= endPausedAfter { return true }
+        if let heard = lastPhoneStatus, heard >= startedAt - 60 {
+            return now - heard >= phoneQuietAfter
+        }
+        return now - startedAt >= aloneAfter
     }
 }

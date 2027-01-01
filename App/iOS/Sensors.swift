@@ -236,6 +236,13 @@ final class WatchLink: NSObject, WCSessionDelegate {
                                       replyHandler: nil, errorHandler: nil)
     }
 
+    /// Stay-awake taps switched off: the Watch drops any tap still to come (the firmest tap's second buzz).
+    func sendTapCancel() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage([WatchKeys.command: "tapCancel"], replyHandler: nil, errorHandler: nil)
+    }
+
     /// The phone's session is over: the Watch goes back to its own screen.
     func sendSessionEnded() {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,

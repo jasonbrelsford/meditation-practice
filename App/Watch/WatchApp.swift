@@ -58,7 +58,7 @@ struct WatchHomeView: View {
                     Label("Stop readings", systemImage: "stop.fill")
                 }
             } else {
-                Text("Begin on your iPhone and this starts by itself, or start here first. Heart rate and stillness go to the phone.")
+                Text("Begin on your iPhone and this starts by itself, or start here first. Heart rate and stillness go to the phone. If no session starts there within 15 minutes, this stops by itself.")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -103,6 +103,12 @@ struct SessionControls: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if status.isPaused {
+                    Text("Paused. Heart rate isn't being measured.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
                 // Sleep shows no clock on the phone either, so nothing changes on screen.
                 if !status.isSleep {
                     let clock = status.clock(after: age)
@@ -110,7 +116,7 @@ struct SessionControls: View {
                         .font(.system(.title, design: .rounded).monospacedDigit())
                         .accessibilityLabel(clock.overtime ? "Past your set time" : "Time left")
                 }
-                if let hr = sensor.heartRate {
+                if let hr = sensor.heartRate, !status.isPaused {
                     Label("\(Int(hr))", systemImage: "heart.fill")
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.red)

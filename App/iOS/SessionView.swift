@@ -23,12 +23,15 @@ struct SessionView: View {
     /// In Sleep, when the screen was last touched, in seconds from the start; it dims soon after.
     @State private var sleepTouchedAt: Double = 0
     @AppStorage(Prefs.stayAwake) private var stayAwake = false
+    @AppStorage(Prefs.phoneTaps) private var tapsOn = true
     @State private var tapper = StayAwakeTapper()
     /// The Deepening path's length, which isn't saved, so the Watch can change it.
     @State private var pathMinutes: Int
     /// Why the last change asked from the Watch couldn't be made.
     @State private var watchNote: String?
     @State private var statusTick = 0
+    /// When the session was paused, to know whether the Watch ended its session meanwhile.
+    @State private var pausedAt: Date?
 
     @State private var player: SessionPlayer
     @State private var body_: BodySensor
@@ -47,7 +50,8 @@ struct SessionView: View {
         _player = State(initialValue: SessionPlayer(practice: practice, voiceOn: options.voiceOn, bellOn: options.bellOn,
                                                   guideVoice: VoicePlayer.resolve(options.guideVoice),
                                                   layers: options.layers, soundLevel: options.soundLevel,
-                                                  listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands) && Plus.isActive && !practice.isSleep))
+                                                  listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands) && Plus.isActive && !practice.isSleep,
+                                                  tapsOn: options.tapsOn))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
         _pathMinutes = State(initialValue: max(5, practice.minutes))
         var coach = Coach()
@@ -155,9 +159,31 @@ struct SessionView: View {
             player.setSoundLevel(level)
             sendWatchStatus()
         }
-        .onChange(of: player.isPaused) { _, _ in sendWatchStatus() }
+        .onChange(of: player.isPaused) { _, paused in
+            sendWatchStatus()
+            // Paused: the phone's and AirPods' motion readings stop too, so nothing counts while paused.
+            if paused {
+                pausedAt = .now
+                body_.stop()
+                head.stop()
+            } else {
+                body_.start()
+                head.start()
+                // A long pause ended the Watch's session; start it again. A short one only paused it,
+                // and it picks up by itself from the status just sent.
+                if let pausedAt, Date.now.timeIntervalSince(pausedAt) >= WatchIdleRule.endPausedAfter - 15 {
+                    watch.requestWatchStart()
+                }
+                pausedAt = nil
+            }
+        }
         .onChange(of: player.isOvertime) { _, _ in sendWatchStatus() }
-        .onChange(of: stayAwake) { _, _ in sendWatchStatus() }
+        .onChange(of: stayAwake) { _, on in
+            // Switched off: any tap already on its way to the Watch is called off too.
+            if !on { watch.sendTapCancel() }
+            sendWatchStatus()
+        }
+        .onChange(of: tapsOn) { _, on in player.setTapsOn(on) }
         .onChange(of: player.isFinished) { _, finished in
             guard finished else { return }
             watch.sendSessionEnded()

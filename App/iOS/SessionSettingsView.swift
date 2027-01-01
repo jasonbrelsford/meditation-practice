@@ -25,6 +25,7 @@ struct SessionSettingsView: View {
     @AppStorage(Prefs.sleepVoice) private var sleepVoice = false
 
     @AppStorage(Prefs.stayAwake) private var stayAwake = false
+    @AppStorage(Prefs.phoneTaps) private var tapsOn = true
     @Environment(WatchLink.self) private var watch
 
     @State private var pathMinutes: Int
@@ -74,8 +75,17 @@ struct SessionSettingsView: View {
                 if sleeping {
                     fixed("Bells", value: "Off",
                           reason: "Sleep has no bells, so nothing in it can wake you.")
+                    fixed("Taps on the phone", value: "Off",
+                          reason: "Sleep never taps you, so nothing wakes you.")
                 } else {
                     Toggle("Bells", isOn: $bellOn)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Taps on the phone", isOn: $tapsOn)
+                        Text(!tapsOn && !bellOn && !player.voiceOn
+                             ? "With bells, voice and taps all off, nothing marks the end. The clock on screen shows the time left."
+                             : "A soft tap at each point and when your time is up.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -164,7 +174,7 @@ struct SessionSettingsView: View {
             Picker("Guidance", selection: $guidance) {
                 ForEach(Guidance.allCases) { Text($0.label).tag($0) }
             }
-            Text(guidance.note(bells: bellOn)).font(.footnote).foregroundStyle(.secondary)
+            Text(guidance.note(bells: bellOn, taps: tapsOn)).font(.footnote).foregroundStyle(.secondary)
         case .sleep:
             Stepper(value: $sleepOpening, in: PracticeLibrary.sleepOpeningRange, step: 5) {
                 Text("Meditation: about \(sleepOpening) min")

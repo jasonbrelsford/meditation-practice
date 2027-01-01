@@ -109,8 +109,8 @@ enum Guidance: String, CaseIterable, Codable, Identifiable {
 
     var note: String { note(bells: true) }
 
-    /// What this choice does, worded for whether bells are on.
-    func note(bells: Bool) -> String {
+    /// What this choice does, worded for whether bells and the phone's taps are on.
+    func note(bells: Bool, taps: Bool = true) -> String {
         switch self {
         case .asNeeded:
             return (bells ? "No voice unless you need it. A bell starts and ends the sit." : "No voice unless you need it. The sit starts and ends quietly.")
@@ -118,7 +118,8 @@ enum Guidance: String, CaseIterable, Codable, Identifiable {
         case .light: return "A few words to settle at the start and to ground at the end. Silence between."
         case .silent:
             return bells ? "No voice. A soft bell at the start, every 15 minutes, and at the end."
-                : "No voice and no bells. A soft tap on the phone at the end."
+                : (taps ? "No voice and no bells. A soft tap on the phone at the end."
+                        : "No voice, no bells and no taps, so nothing marks the end. The clock on screen shows the time left.")
         }
     }
 }
