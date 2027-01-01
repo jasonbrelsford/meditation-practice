@@ -775,6 +775,88 @@ final class PracticeTests: XCTestCase {
         XCTAssertLessThan(rounds.totalSeconds, PracticeBuilder(kind: .smallCirculation, rounds: 9).practice.totalSeconds)
     }
 
+    // MARK: - Stay-awake taps and the Watch
+
+    func testAHeadThatDropsGetsASoftTapThenFirmerThenBacksOff() {
+        var tapper = StayAwakeTapper()
+        var taps: [(Double, Int)] = []
+        for t in 0..<400 {
+            let drift = t < 40 ? 2.0 : 25.0
+            if let level = tapper.update(at: Double(t), headDrift: drift, wristSlumps: nil, active: true) {
+                taps.append((Double(t), level))
+            }
+        }
+        XCTAssertEqual(taps.map(\.1), [1, 2, 3])
+        XCTAssertEqual(taps.first?.0, 40)
+    }
+
+    func testLiftingTheHeadEndsTheTaps() {
+        var tapper = StayAwakeTapper()
+        var levels: [Int] = []
+        for t in 0..<200 {
+            let drift = t < 40 ? 2.0 : (t < 45 ? 25.0 : 3.0)
+            if let level = tapper.update(at: Double(t), headDrift: drift, wristSlumps: nil, active: true) {
+                levels.append(level)
+            }
+        }
+        XCTAssertEqual(levels, [1])
+    }
+
+    func testStillnessAloneNeverTaps() {
+        var tapper = StayAwakeTapper()
+        for t in 0..<3600 {
+            XCTAssertNil(tapper.update(at: Double(t), headDrift: 1, wristSlumps: 0, active: true))
+        }
+    }
+
+    func testAWristSlumpTapsButNotOneFromBeforeTapsWereOn() {
+        var tapper = StayAwakeTapper()
+        XCTAssertNil(tapper.update(at: 0, headDrift: nil, wristSlumps: 0, active: false))
+        XCTAssertNil(tapper.update(at: 1, headDrift: nil, wristSlumps: 1, active: false))
+        XCTAssertNil(tapper.update(at: 2, headDrift: nil, wristSlumps: 1, active: true))
+        XCTAssertEqual(tapper.update(at: 3, headDrift: nil, wristSlumps: 2, active: true), 1)
+    }
+
+    func testAWristThatDropsAndLiesStillCountsAsASlump() {
+        var detector = SlumpDetector()
+        var found = 0
+        var t = 0.0
+        while t < 50 {
+            let turning = t >= 40 && t < 41
+            let f = min(1, max(0, t - 40))
+            let g = (0.0, -sin(f * .pi / 2), -cos(f * .pi / 2))
+            if detector.add(gravity: g, acceleration: turning ? 0.1 : 0.002,
+                            still: t >= 40 && t < 46 ? 0.3 : 1, screenInUse: false, at: t) { found += 1 }
+            t += 0.05
+        }
+        XCTAssertEqual(found, 1)
+        XCTAssertEqual(detector.count, 1)
+    }
+
+    func testRaisingTheWristToLookIsntASlump() {
+        var detector = SlumpDetector()
+        var t = 0.0
+        while t < 50 {
+            let f = min(1, max(0, t - 40))
+            let g = (0.0, -sin(f * .pi / 2), -cos(f * .pi / 2))
+            XCTAssertFalse(detector.add(gravity: g, acceleration: t >= 40 && t < 41 ? 0.1 : 0.002,
+                                        still: 1, screenInUse: t >= 40.5, at: t))
+            t += 0.05
+        }
+    }
+
+    func testTheWatchCountsTheClockOnBetweenUpdates() {
+        let status = SessionStatus(title: "Open Sit", remaining: 30, overtime: 0, isOvertime: false, isPaused: false,
+                                   lengthLabel: "30 min", canLonger: true, canShorter: true, soundLevel: 0.35,
+                                   isSleep: false, stayAwake: true)
+        XCTAssertEqual(SessionStatus(status.dictionary), status)
+        XCTAssertEqual(status.clock(after: 10).seconds, 20, accuracy: 0.001)
+        XCTAssertTrue(status.clock(after: 40).overtime)
+        var paused = status
+        paused.isPaused = true
+        XCTAssertEqual(paused.clock(after: 10).seconds, 30, accuracy: 0.001)
+    }
+
     func testGuidanceNotesDontPromiseBellsWhenTheyreOff() {
         for g in Guidance.allCases {
             XCTAssertFalse(g.note(bells: false).lowercased().contains("a bell"), "\(g)")

@@ -24,6 +24,9 @@ struct SessionSettingsView: View {
     @AppStorage(Prefs.sleepSettles) private var sleepSettles = ""
     @AppStorage(Prefs.sleepVoice) private var sleepVoice = false
 
+    @AppStorage(Prefs.stayAwake) private var stayAwake = false
+    @Environment(WatchLink.self) private var watch
+
     @State private var pathMinutes: Int
     @State private var message: String?
     /// Set while a refused change is put back, so putting it back isn't taken as a new change.
@@ -87,6 +90,18 @@ struct SessionSettingsView: View {
                 if isSitKind {
                     fixed("Position", value: options.lyingDown ? "Lying down" : "Sitting",
                           reason: "Set when the session started: the phone has already learned how it lies and how you breathe this way. End the session to change it.")
+                }
+                if sleeping {
+                    fixed("Stay-awake taps", value: "Off",
+                          reason: "Sleep never taps you, so nothing wakes you.")
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Stay-awake taps", isOn: $stayAwake)
+                        Text(watch.isLive
+                             ? "If your head drops suddenly with AirPods in, or your wrist slumps after a long still spell, the Watch taps softly, then more firmly if nothing changes."
+                             : "Taps come on the Apple Watch, and it isn't sending readings right now, so none can reach you.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 fixed("Where's your phone", value: options.placement.label,
                       reason: "Set when the session started, because the phone's readings depend on where it is.")

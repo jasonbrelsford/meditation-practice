@@ -22,6 +22,13 @@ struct SessionView: View {
     @State private var sleepLearner = SleepLearner()
     /// In Sleep, when the screen was last touched, in seconds from the start; it dims soon after.
     @State private var sleepTouchedAt: Double = 0
+    @AppStorage(Prefs.stayAwake) private var stayAwake = false
+    @State private var tapper = StayAwakeTapper()
+    /// The Deepening path's length, which isn't saved, so the Watch can change it.
+    @State private var pathMinutes: Int
+    /// Why the last change asked from the Watch couldn't be made.
+    @State private var watchNote: String?
+    @State private var statusTick = 0
 
     @State private var player: SessionPlayer
     @State private var body_: BodySensor
@@ -42,6 +49,7 @@ struct SessionView: View {
                                                   layers: options.layers, soundLevel: options.soundLevel,
                                                   listens: UserDefaults.standard.bool(forKey: Prefs.voiceCommands) && Plus.isActive && !practice.isSleep))
         _body_ = State(initialValue: BodySensor(placement: options.placement))
+        _pathMinutes = State(initialValue: max(5, practice.minutes))
         var coach = Coach()
         coach.enabled = options.coachOn
         _coach = State(initialValue: coach)
@@ -119,10 +127,16 @@ struct SessionView: View {
             }
             player.start()
             watch.requestWatchStart()
+            watch.onCommand = { handleWatch($0) }
+            sendWatchStatus()
             body_.start()
             head.start()
         }
         .onDisappear {
+            watch.onCommand = nil
+            watch.sendSessionEnded()
+            // The Watch's readings end with the session.
+            if watch.isLive { watch.requestWatchStop() }
             listener.stop()
             player.stop()
             body_.stop()
@@ -132,11 +146,21 @@ struct SessionView: View {
             followBody()
             checkCoach()
             learnSleep()
+            checkStayAwake()
+            statusTick += 1
+            if statusTick % 5 == 0 { sendWatchStatus() }
         }
         .onChange(of: soundLayers) { _, saved in player.setLayers(Plus.allowedLayers(Set(saved: saved))) }
-        .onChange(of: soundLevel) { _, level in player.setSoundLevel(level) }
+        .onChange(of: soundLevel) { _, level in
+            player.setSoundLevel(level)
+            sendWatchStatus()
+        }
+        .onChange(of: player.isPaused) { _, _ in sendWatchStatus() }
+        .onChange(of: player.isOvertime) { _, _ in sendWatchStatus() }
+        .onChange(of: stayAwake) { _, _ in sendWatchStatus() }
         .onChange(of: player.isFinished) { _, finished in
             guard finished else { return }
+            watch.sendSessionEnded()
             if player.practice.isSleep { endSleep() }
             showSummary = true
         }
@@ -365,6 +389,72 @@ struct SessionView: View {
         if let at = sleepLearner.settledAt { player.markSettled(at: at) }
     }
 
+    // MARK: - The Watch during a session
+
+    /// Tell the Watch how the session stands, for its controls.
+    private func sendWatchStatus() {
+        guard player.hasStarted, !player.isFinished else { return }
+        let length = PracticeBuilder.watchLength(kind: player.practice.kind, pathMinutes: pathMinutes)
+        watch.send(status: SessionStatus(
+            title: player.practice.title, remaining: player.remaining, overtime: player.overtime,
+            isOvertime: player.isOvertime, isPaused: player.isPaused, lengthLabel: length.label,
+            canLonger: length.value < length.range.upperBound && !player.isOvertime,
+            canShorter: length.value > length.range.lowerBound && !player.isOvertime,
+            soundLevel: soundLevel, isSleep: player.practice.isSleep,
+            stayAwake: stayAwake && !player.practice.isSleep, note: watchNote))
+    }
+
+    /// Something asked for from the Watch. The phone does it exactly as its own controls would.
+    private func handleWatch(_ command: WatchCommand) {
+        guard player.hasStarted, !player.isFinished else { return }
+        watchNote = nil
+        switch command {
+        case .pause: if !player.isPaused { player.togglePause() }
+        case .resume: if player.isPaused { player.togglePause() }
+        case .longer, .shorter: changeLength(longer: command == .longer)
+        case .louder, .quieter:
+            soundLevel = max(0.05, min(1, soundLevel * (command == .quieter ? 0.75 : 1.33)))
+        case .awakeOn: if !player.practice.isSleep { stayAwake = true }
+        case .awakeOff: stayAwake = false
+        case .end:
+            endEarly()
+            return
+        }
+        sendWatchStatus()
+    }
+
+    /// One step longer or shorter, with the same limits as the settings on the phone: a length
+    /// shorter than the time already spent is put back, and the Watch says why.
+    private func changeLength(longer: Bool) {
+        let length = PracticeBuilder.watchLength(kind: player.practice.kind, pathMinutes: pathMinutes)
+        let new = min(length.range.upperBound, max(length.range.lowerBound, length.value + (longer ? length.step : -length.step)))
+        guard new != length.value else { return }
+        let d = UserDefaults.standard
+        func setLength(_ value: Int) {
+            if let key = length.key { d.set(value, forKey: key) } else { pathMinutes = value }
+        }
+        setLength(new)
+        let stage = PathStage(rawValue: player.practice.pathStage) ?? .setDown
+        let built = PracticeBuilder.saved(kind: player.practice.kind, stage: stage, pathMinutes: pathMinutes,
+                                          lyingDown: options.lyingDown).practice
+        if let reason = player.replacePractice(built) {
+            setLength(length.value)
+            watchNote = reason
+        }
+    }
+
+    /// Stay-awake taps: only when switched on, never in Sleep, and only on a real sign of drifting
+    /// off (the head dropping with AirPods in, or the Watch feeling the wrist slump). A tap needs the
+    /// Watch, since that's where it's felt.
+    private func checkStayAwake() {
+        let active = stayAwake && !player.practice.isSleep && player.hasStarted && !player.isPaused
+            && !player.isFinished && player.totalElapsed > 120 && watch.isLive
+        let level = tapper.update(at: Date.now.timeIntervalSinceReferenceDate,
+                                  headDrift: head.isConnected ? head.driftDegrees : nil,
+                                  wristSlumps: watch.wristSlumps, active: active)
+        if let level { watch.sendTap(level: level) }
+    }
+
     /// Sleep dims the screen two minutes after the start, or 30 seconds after a tap.
     private var sleepDimmed: Bool {
         player.hasStarted && !player.isFinished && !player.isPaused && !showSounds
@@ -383,6 +473,7 @@ struct SessionView: View {
     }
 
     private func endEarly() {
+        watch.sendSessionEnded()
         player.stop()
         if player.totalElapsed + player.overtime > 60 {
             showSummary = true

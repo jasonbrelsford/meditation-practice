@@ -140,6 +140,8 @@ enum Prefs {
     /// The background sound's layers, like "chord+heartbeat+beat". A new key, so older single
     /// sound choices are left behind and everyone starts on the new default.
     static let soundLayers = "soundLayers"
+    /// Stay-awake taps on the Watch: off unless switched on, and never in Sleep.
+    static let stayAwake = "stayAwakeTaps"
 }
 
 enum GuideVoice {

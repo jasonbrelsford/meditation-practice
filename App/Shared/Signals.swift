@@ -81,8 +81,14 @@ enum WatchKeys {
     static let breathRate = "br"
     static let breaths = "breaths"
     static let breathMoves = "breathMoves"
-    /// Phone to Watch: "stop" ends the Watch's session (sent when a sleep sit ends).
+    /// Phone to Watch: "stop" ends the Watch's session, "tap" plays a stay-awake tap (strength in
+    /// `tapLevel`), "ended" says the phone's session is over. Watch to phone: a WatchCommand.
     static let command = "command"
+    /// Phone to Watch: the running session, as SessionStatus.dictionary.
+    static let status = "status"
+    static let tapLevel = "tapLevel"
+    /// Watch to phone: how many wrist slumps the Watch has noticed this session.
+    static let slumps = "slumps"
 }
 
 /// Follows breathing from a phone lying on the belly.

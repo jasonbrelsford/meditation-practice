@@ -171,6 +171,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
     private(set) var wristBreaths: Int?
     private(set) var wristMoves: Int?
     private(set) var lastUpdate: Date?
+    /// Wrist slumps the Watch has noticed in its current session.
+    private(set) var wristSlumps: Int?
+    /// What to do when the Watch asks for a change during a session; set by the session screen.
+    @ObservationIgnored var onCommand: ((WatchCommand) -> Void)?
 
     /// Watch data counts as live for 20 seconds after it arrives.
     var isLive: Bool {
@@ -209,6 +213,40 @@ final class WatchLink: NSObject, WCSessionDelegate {
         }
     }
 
+    /// Tell the Watch how the session stands, so its controls show the same as the phone.
+    func send(status: SessionStatus) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isPaired, WCSession.default.isWatchAppInstalled else { return }
+        let message: [String: Any] = [WatchKeys.status: status.dictionary]
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(message, replyHandler: nil) { _ in
+                try? WCSession.default.updateApplicationContext(message)
+            }
+        } else {
+            try? WCSession.default.updateApplicationContext(message)
+        }
+    }
+
+    /// A stay-awake tap on the wrist. Only sent while the Watch can be reached right now, so a tap
+    /// never arrives late.
+    func sendTap(level: Int) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage([WatchKeys.command: "tap", WatchKeys.tapLevel: level],
+                                      replyHandler: nil, errorHandler: nil)
+    }
+
+    /// The phone's session is over: the Watch goes back to its own screen.
+    func sendSessionEnded() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isPaired, WCSession.default.isWatchAppInstalled else { return }
+        let message: [String: Any] = [WatchKeys.command: "ended"]
+        try? WCSession.default.updateApplicationContext(message)
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: nil)
+        }
+    }
+
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
@@ -218,6 +256,11 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        if let raw = message[WatchKeys.command] as? String, let command = WatchCommand(rawValue: raw) {
+            Task { @MainActor in self.onCommand?(command) }
+            return
+        }
+        let slumps = message[WatchKeys.slumps] as? Int
         let hr = message[WatchKeys.heartRate] as? Double
         let still = message[WatchKeys.stillness] as? Double
         let breathRate = message[WatchKeys.breathRate] as? Double
@@ -229,6 +272,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
             self.wristBreathsPerMinute = breathRate
             if let breaths { self.wristBreaths = breaths }
             if let moves { self.wristMoves = moves }
+            self.wristSlumps = slumps
             self.lastUpdate = .now
         }
     }
